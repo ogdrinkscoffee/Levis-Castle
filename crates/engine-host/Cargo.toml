@@ -1,0 +1,26 @@
+[package]
+name = "engine-host"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Levi's Castle local engine host, SQLite storage, and fail-closed pack manager (M2)."
+
+[lints]
+workspace = true
+
+[features]
+default = []
+# Keep ort RC isolated behind an opt-in feature flag until lockfile & checkpoint shapes are verified.
+onnx = ["dep:ort"]
+
+[dependencies]
+chess-core = { path = "../chess-core" }
+rusqlite = { workspace = true }
+libsqlite3-sys = { workspace = true }
+zip = { workspace = true }
+blake3 = { workspace = true }
+sha2 = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+ort = { workspace = true, optional = true }

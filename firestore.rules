@@ -1,0 +1,230 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // -------------------------------------------------------------------------
+    // Helpers (strictly UID-scoped, fail-closed)
+    // -------------------------------------------------------------------------
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function hasOnlyKeys(allowed) {
+      return request.resource.data.keys().hasOnly(allowed);
+    }
+
+    function isValidVersionCreate() {
+      return request.resource.data.schemaVersion is int
+        && request.resource.data.schemaVersion >= 1
+        && request.resource.data.version is int
+        && request.resource.data.version == 1;
+    }
+
+    function isValidVersionUpdate() {
+      return request.resource.data.schemaVersion is int
+        && request.resource.data.schemaVersion >= resource.data.schemaVersion
+        && request.resource.data.version is int
+        && request.resource.data.version == resource.data.version + 1;
+    }
+
+    function isNonEmptyString(val, maxLen) {
+      return val is string && val.size() >= 1 && val.size() <= maxLen;
+    }
+
+    function isOptionalString(val, maxLen) {
+      return val == null || (val is string && val.size() <= maxLen);
+    }
+
+    // -------------------------------------------------------------------------
+    // Default deny across all paths
+    // -------------------------------------------------------------------------
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Per-user data root (strictly scoped to request.auth.uid)
+    // No real-time multiplayer / cross-user reads in v1.
+    // -------------------------------------------------------------------------
+    match /users/{uid} {
+      allow get: if isOwner(uid);
+      allow list: if false;
+
+      allow create: if isOwner(uid)
+        && hasOnlyKeys([
+          'uid',
+          'displayName',
+          'photoUrl',
+          'puzzleRating',
+          'puzzleStreak',
+          'bestPuzzleStreak',
+          'preferences',
+          'schemaVersion',
+          'version',
+          'createdAt',
+          'updatedAt'
+        ])
+        && request.resource.data.uid == uid
+        && isOptionalString(request.resource.data.displayName, 80)
+        && isOptionalString(request.resource.data.photoUrl, 512)
+        && request.resource.data.puzzleRating is int
+        && request.resource.data.puzzleRating >= 100
+        && request.resource.data.puzzleRating <= 4000
+        && request.resource.data.puzzleStreak is int
+        && request.resource.data.puzzleStreak >= 0
+        && request.resource.data.bestPuzzleStreak is int
+        && request.resource.data.bestPuzzleStreak >= 0
+        && isValidVersionCreate()
+        && request.resource.data.createdAt is timestamp
+        && request.resource.data.updatedAt is timestamp;
+
+      allow update: if isOwner(uid)
+        && hasOnlyKeys([
+          'uid',
+          'displayName',
+          'photoUrl',
+          'puzzleRating',
+          'puzzleStreak',
+          'bestPuzzleStreak',
+          'preferences',
+          'schemaVersion',
+          'version',
+          'createdAt',
+          'updatedAt'
+        ])
+        && request.resource.data.uid == resource.data.uid
+        && request.resource.data.createdAt == resource.data.createdAt
+        && isOptionalString(request.resource.data.displayName, 80)
+        && isOptionalString(request.resource.data.photoUrl, 512)
+        && request.resource.data.puzzleRating is int
+        && request.resource.data.puzzleRating >= 100
+        && request.resource.data.puzzleRating <= 4000
+        && request.resource.data.puzzleStreak is int
+        && request.resource.data.puzzleStreak >= 0
+        && request.resource.data.bestPuzzleStreak is int
+        && request.resource.data.bestPuzzleStreak >= 0
+        && isValidVersionUpdate()
+        && request.resource.data.updatedAt is timestamp;
+
+      // Supports in-app account deletion parity (subcollections deleted by owner/API).
+      allow delete: if isOwner(uid);
+
+      // Saved games & match history (vs-bot and local pass-and-play only in v1)
+      match /games/{gameId} {
+        allow read: if isOwner(uid);
+
+        allow create: if isOwner(uid)
+          && hasOnlyKeys([
+            'id',
+            'uid',
+            'mode',
+            'status',
+            'result',
+            'playerColor',
+            'botDifficulty',
+            'fen',
+            'pgn',
+            'moveCount',
+            'schemaVersion',
+            'version',
+            'createdAt',
+            'updatedAt'
+          ])
+          && request.resource.data.uid == uid
+          && request.resource.data.id == gameId
+          && request.resource.data.mode in ['vs_bot', 'pass_and_play']
+          && request.resource.data.status in ['in_progress', 'completed', 'abandoned']
+          && request.resource.data.result in ['white', 'black', 'draw', 'none']
+          && request.resource.data.playerColor in ['white', 'black']
+          && isOptionalString(request.resource.data.botDifficulty, 32)
+          && isNonEmptyString(request.resource.data.fen, 128)
+          && request.resource.data.pgn is string
+          && request.resource.data.pgn.size() <= 32768
+          && request.resource.data.moveCount is int
+          && request.resource.data.moveCount >= 0
+          && request.resource.data.moveCount <= 1000
+          && isValidVersionCreate()
+          && request.resource.data.createdAt is timestamp
+          && request.resource.data.updatedAt is timestamp;
+
+        allow update: if isOwner(uid)
+          && hasOnlyKeys([
+            'id',
+            'uid',
+            'mode',
+            'status',
+            'result',
+            'playerColor',
+            'botDifficulty',
+            'fen',
+            'pgn',
+            'moveCount',
+            'schemaVersion',
+            'version',
+            'createdAt',
+            'updatedAt'
+          ])
+          && request.resource.data.uid == resource.data.uid
+          && request.resource.data.id == resource.data.id
+          && request.resource.data.createdAt == resource.data.createdAt
+          && request.resource.data.mode in ['vs_bot', 'pass_and_play']
+          && request.resource.data.status in ['in_progress', 'completed', 'abandoned']
+          && request.resource.data.result in ['white', 'black', 'draw', 'none']
+          && request.resource.data.playerColor in ['white', 'black']
+          && isOptionalString(request.resource.data.botDifficulty, 32)
+          && isNonEmptyString(request.resource.data.fen, 128)
+          && request.resource.data.pgn is string
+          && request.resource.data.pgn.size() <= 32768
+          && request.resource.data.moveCount is int
+          && request.resource.data.moveCount >= 0
+          && request.resource.data.moveCount <= 1000
+          && isValidVersionUpdate()
+          && request.resource.data.updatedAt is timestamp;
+
+        allow delete: if isOwner(uid);
+      }
+
+      // Rated puzzle attempts (append-only from client; delete allowed for account purge)
+      match /puzzleAttempts/{attemptId} {
+        allow read: if isOwner(uid);
+
+        allow create: if isOwner(uid)
+          && hasOnlyKeys([
+            'id',
+            'uid',
+            'puzzleId',
+            'solved',
+            'ratingBefore',
+            'ratingAfter',
+            'durationMs',
+            'idempotencyKey',
+            'schemaVersion',
+            'attemptedAt'
+          ])
+          && request.resource.data.uid == uid
+          && request.resource.data.id == attemptId
+          && isNonEmptyString(request.resource.data.puzzleId, 64)
+          && request.resource.data.solved is bool
+          && request.resource.data.ratingBefore is int
+          && request.resource.data.ratingBefore >= 100
+          && request.resource.data.ratingBefore <= 4000
+          && request.resource.data.ratingAfter is int
+          && request.resource.data.ratingAfter >= 100
+          && request.resource.data.ratingAfter <= 4000
+          && request.resource.data.durationMs is int
+          && request.resource.data.durationMs >= 0
+          && request.resource.data.durationMs <= 86400000
+          && isNonEmptyString(request.resource.data.idempotencyKey, 128)
+          && request.resource.data.schemaVersion is int
+          && request.resource.data.schemaVersion >= 1
+          && request.resource.data.attemptedAt is timestamp;
+
+        allow update: if false;
+        allow delete: if isOwner(uid);
+      }
+    }
+  }
+}

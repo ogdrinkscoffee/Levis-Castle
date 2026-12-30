@@ -1,0 +1,6 @@
+{
+  "name": "Levi's Castle",
+  "description": "Local-first classical parlor chess workbench featuring Stockfish 19 WASM play, Game Review, Board Editor, Rated Puzzles, Opening Trainer, and PGN/FEN tools.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

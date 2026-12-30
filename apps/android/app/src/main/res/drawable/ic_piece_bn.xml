@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Black Knight (strictly 2D; crescent-finial King) -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="100"
+    android:viewportHeight="100">
+    <path
+        android:pathData="M 34 74 L 66 74 L 64 60 C 66 47 64 32 54 25 L 50 23 L 47 28 C 39 28 33 34 29 44 C 27 49 27 54 31 56 L 37 56 C 41 56 44 52 46 49 C 47 54 43 59 37 64 Z"
+        android:fillColor="#241B15"
+        android:strokeColor="#E8D8BF"
+        android:strokeWidth="2.4"
+        android:strokeLineJoin="round"
+        android:strokeLineCap="round"/>
+    <path
+        android:pathData="M 27 80 L 73 80 L 68 74 L 32 74 Z"
+        android:fillColor="#241B15"
+        android:strokeColor="#E8D8BF"
+        android:strokeWidth="2.4"
+        android:strokeLineJoin="round"
+        android:strokeLineCap="round"/>
+    <path
+        android:pathData="M 22 88 L 78 88 L 76 80 L 24 80 Z"
+        android:fillColor="#241B15"
+        android:strokeColor="#E8D8BF"
+        android:strokeWidth="2.4"
+        android:strokeLineJoin="round"
+        android:strokeLineCap="round"/>
+    <path
+        android:pathData="M 52 33 C 58 39 59 51 58 67"
+        android:strokeColor="#B9945E"
+        android:strokeWidth="2.0"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"/>
+    <path
+        android:pathData="M 36 40 C 37 39 39 39 40 40"
+        android:strokeColor="#B9945E"
+        android:strokeWidth="2.0"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"/>
+    <path
+        android:pathData="M 31 84 L 69 84"
+        android:strokeColor="#B9945E"
+        android:strokeWidth="2.0"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"/>
+</vector>

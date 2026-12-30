@@ -1,0 +1,52 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/chess-core",
+    "crates/engine-host",
+    "apps/desktop",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "AGPL-3.0-or-later"
+repository = "https://github.com/ogdrinkscoffee/Levi-s-Castle"
+authors = ["Levi's Castle Contributors"]
+
+[workspace.dependencies]
+# Core chess rules & types (GPL-3.0-or-later, AGPL-3.0-or-later compatible)
+shakmaty = "0.31.0"
+# Android Kotlin FFI bridge (MPL-2.0) — wired in M2
+uniffi = "0.33.0"
+# Pure-Rust native desktop UI (MIT, zero webview/Tauri, excludes GPL-3.0-only)
+iced = "0.14.0"
+# Security-floor pinned persistence & hashing crates (per Q35 / SEC-09)
+rusqlite = { version = "0.41", features = ["bundled"] }
+libsqlite3-sys = "0.39.0"
+zip = { version = "9.0.5", default-features = false, features = ["deflate"] }
+blake3 = "1.8.9"
+sha2 = "0.10"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+# ONNX Runtime Rust wrapper (MIT OR Apache-2.0) — opt-in feature in engine-host
+ort = "=2.0.0-rc.15"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
+rust_2018_idioms = "warn"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "warn"
+unimplemented = "warn"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
+

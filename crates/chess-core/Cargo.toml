@@ -1,0 +1,19 @@
+[package]
+name = "chess-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Levi's Castle pure zero-UI chess core (rules, codec, clocks, ratings, review, engine config)."
+
+[lints]
+workspace = true
+
+[features]
+default = []
+# Keep UniFFI isolated behind an opt-in feature flag so pure core builds/tests stay lean.
+uniffi = ["dep:uniffi"]
+
+[dependencies]
+shakmaty = { workspace = true }
+uniffi = { workspace = true, optional = true }

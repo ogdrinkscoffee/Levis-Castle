@@ -1,0 +1,121 @@
+name: CI — Levi's Castle Verification
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions: read-all
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  docs-and-hygiene:
+    name: Docs, Manifests, Scripts & Static Hygiene
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4 # TODO(BLOCKED-MANUAL): pin verified 40-char SHA before enabling
+      - uses: actions/setup-python@v5 # TODO(BLOCKED-MANUAL): pin verified 40-char SHA before enabling
+        with:
+          python-version: "3.11"
+      - name: Validate docs, links, TOML, JSON manifests, WCAG contrast & ACT registry
+        run: python3 scripts/check_docs.py
+      - name: Validate shell & Python release scripts
+        run: |
+          bash -n scripts/*.sh
+          python3 -m py_compile scripts/*.py
+
+  rust-matrix:
+    name: Rust Core, Host & Desktop (${{ matrix.os }})
+    needs: docs-and-hygiene
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4 # TODO(BLOCKED-MANUAL): pin verified 40-char SHA before enabling
+      - uses: dtolnay/rust-toolchain@stable # TODO(BLOCKED-MANUAL): pin verified 40-char SHA before enabling
+        with:
+          components: rustfmt, clippy
+      - name: Linux iced / wgpu system libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libx11-dev \
+            libvulkan-dev libfontconfig1-dev pkg-config
+      - name: Install Python 3 for cross-platform mocked UCI test harness
+        uses: actions/setup-python@v5 # TODO(BLOCKED-MANUAL): pin verified 40-char SHA before enabling
+        with:
+          python-version: "3.11"
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+      - name: Clippy strict lints (--all-targets -- -D warnings)
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Typecheck workspace
+        run: cargo check --workspace --all-targets
+      - name: Run deterministic core, host, mocked UCI subprocess & fuzz smoke tests
+        run: |
+          cargo test -p chess-core
+          cargo test -p engine-host -- --test-threads=1
+          cargo test --workspace -- --test-threads=1
+
+  security-audit:
+    name: Dependency Advisories, License Matrix & Secret Scan
+    needs: docs-and-hygiene
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4 # TODO(BLOCKED-MANUAL): pin verified 40-char SHA before enabling
+        with:
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@stable # TODO(BLOCKED-MANUAL): pin verified 40-char SHA before enabling
+      - name: Install cargo-deny & cargo-audit
+        run: cargo install --locked cargo-deny cargo-audit
+      - name: Verify Cargo.lock advisories, bans, sources & AGPLv3 license matrix
+        run: |
+          cargo deny check advisories bans sources
+          cargo deny check licenses
+          cargo audit
+      - name: Run gitleaks secret scan
+        uses: gitleaks/gitleaks-action@v2 # TODO(BLOCKED-MANUAL): pin verified 40-char SHA before enabling
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  android-arm64:
+    name: Android arm64-v8a Build & 16 KB ELF Page-Size Gate
+    needs: docs-and-hygiene
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4 # TODO(BLOCKED-MANUAL): pin verified 40-char SHA before enabling
+      - uses: actions/setup-java@v4 # TODO(BLOCKED-MANUAL): pin verified 40-char SHA before enabling
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: android-actions/setup-android@v3 # TODO(BLOCKED-MANUAL): pin verified 40-char SHA before enabling
+      - uses: dtolnay/rust-toolchain@stable # TODO(BLOCKED-MANUAL): pin verified 40-char SHA before enabling
+        with:
+          targets: aarch64-linux-android
+      - name: Install Android NDK r28+, build-tools & Cargo NDK tooling
+        run: |
+          sdkmanager "platforms;android-36" "build-tools;36.0.0" "ndk;28.0.12674087"
+          cargo install --locked cargo-ndk
+      - name: Build Android UniFFI cdylib (arm64-v8a, 16 KB page-size linker flag)
+        env:
+          ANDROID_NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/28.0.12674087
+          CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS: "-C link-arg=-Wl,-z,max-page-size=16384"
+        run: |
+          cargo ndk -t arm64-v8a -o apps/android/app/src/main/jniLibs build --release -p chess-core --features uniffi
+      - name: Build Android debug APK & run mandatory 16 KB ELF verification gate
+        working-directory: apps/android
+        run: |
+          ./gradlew assembleDebug lintDebug testDebugUnitTest
+          chmod +x ../../scripts/verify_16kb_elf.sh
+          ../../scripts/verify_16kb_elf.sh app/build/outputs/apk/debug/app-debug.apk --allow-unsigned

@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- White Pawn (strictly 2D; crescent-finial King) -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="100"
+    android:viewportHeight="100">
+    <path
+        android:pathData="M 50 34 C 42 34 38 40 38 46 C 38 51 41 55 45 57 L 36 74 L 64 74 L 55 57 C 59 55 62 51 62 46 C 62 40 58 34 50 34 Z"
+        android:fillColor="#F6EFE2"
+        android:strokeColor="#1B1410"
+        android:strokeWidth="2.6"
+        android:strokeLineJoin="round"
+        android:strokeLineCap="round"/>
+    <path
+        android:pathData="M 38 58 L 62 58 L 60 62 L 40 62 Z"
+        android:fillColor="#F6EFE2"
+        android:strokeColor="#1B1410"
+        android:strokeWidth="2.6"
+        android:strokeLineJoin="round"
+        android:strokeLineCap="round"/>
+    <path
+        android:pathData="M 27 80 L 73 80 L 68 74 L 32 74 Z"
+        android:fillColor="#F6EFE2"
+        android:strokeColor="#1B1410"
+        android:strokeWidth="2.6"
+        android:strokeLineJoin="round"
+        android:strokeLineCap="round"/>
+    <path
+        android:pathData="M 22 88 L 78 88 L 76 80 L 24 80 Z"
+        android:fillColor="#F6EFE2"
+        android:strokeColor="#1B1410"
+        android:strokeWidth="2.6"
+        android:strokeLineJoin="round"
+        android:strokeLineCap="round"/>
+    <path
+        android:pathData="M 45 41 C 43 43 43 47 45 49"
+        android:strokeColor="#8C6F52"
+        android:strokeWidth="2.0"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"/>
+    <path
+        android:pathData="M 33 84 L 67 84"
+        android:strokeColor="#8C6F52"
+        android:strokeWidth="2.0"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"/>
+</vector>

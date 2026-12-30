@@ -1,0 +1,45 @@
+# Levi's Castle cargo-deny policy (ADR-0002 / Q35)
+# Locked UI choice: iced 0.14.0 (MIT). GPL-3.0-only is intentionally EXCLUDED.
+
+[advisories]
+version = 2
+yanked = "deny"
+ignore = []
+
+[licenses]
+version = 2
+confidence-threshold = 0.93
+allow = [
+    "AGPL-3.0-or-later",
+    "GPL-3.0-or-later",
+    "MPL-2.0",
+    "MIT",
+    "Apache-2.0",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "OFL-1.1",
+    "CC0-1.0",
+    "Unicode-3.0",
+]
+# Explicitly rejected: GPL-3.0-only, SSPL-1.0, BUSL-1.1, CC-BY-NC-*, UNKNOWN
+exceptions = []
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+highlight = "all"
+workspace-default-features = "allow"
+deny = [
+    # Enforce minimum security floors documented in docs/SECURITY_AND_COMPLIANCE.md (Q35)
+    { name = "rusqlite", version = "<0.41.0" },
+    { name = "libsqlite3-sys", version = "<0.39.0" },
+    { name = "zip", version = "<9.0.5" },
+    { name = "blake3", version = "<1.8.9" },
+]
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []

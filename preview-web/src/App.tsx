@@ -1,0 +1,800 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { DEFAULT_POSITION } from 'chess.js';
+import {
+  BarChart3,
+  Command,
+  Grid,
+  History,
+  Home,
+  Menu,
+  Moon,
+  MoreHorizontal,
+  Play,
+  Puzzle,
+  Scale,
+  Settings,
+  Sun,
+  Trophy,
+  X,
+} from 'lucide-react';
+import { CastleEmblem } from './components/CastleEmblem';
+import { CommandPalette, type CommandPaletteAction } from './components/CommandPalette';
+import { LicensesModal } from './components/LicensesModal';
+import { MobileBottomSheet } from './components/MobileBottomSheet';
+import type { StartMatchConfig } from './components/BotPicker';
+import { BOARD_THEMES } from './adapters/boardExport';
+import { registerBackNavigationBridge } from './adapters/navigationBridge';
+import { soundEngine } from './adapters/sound';
+import { TIME_CONTROL_PRESETS } from './core/parlorData';
+import {
+  defaultWorkspace,
+  loadWorkspace,
+  saveWorkspace,
+  wipeWorkspaceStorage,
+  type ActiveGameRecord,
+  type AppSettings,
+  type CompletedGameRecord,
+  type GameReviewSummary,
+  type PersistedWorkspace,
+} from './core/storage';
+import { sharedStockfish, type EngineStatusSnapshot } from './engine/stockfishWorkerClient';
+import { BoardEditorScreen } from './screens/BoardEditorScreen';
+import { HistoryScreen } from './screens/HistoryScreen';
+import { HomeScreen, type NavRoute } from './screens/HomeScreen';
+import { PlayScreen } from './screens/PlayScreen';
+import { ReviewScreen } from './screens/ReviewScreen';
+import { SettingsScreen } from './screens/SettingsScreen';
+import { StatsScreen } from './screens/StatsScreen';
+import { TrainingScreen } from './screens/TrainingScreen';
+
+interface NavItem {
+  id: NavRoute;
+  label: string;
+  icon: typeof Home;
+}
+
+const PRIMARY_NAV_ITEMS: readonly NavItem[] = [
+  { id: 'home', label: 'Home', icon: Home },
+  { id: 'play', label: 'Play', icon: Play },
+  { id: 'review', label: 'Review', icon: BarChart3 },
+  { id: 'history', label: 'Archive', icon: History },
+  { id: 'training', label: 'Puzzles', icon: Puzzle },
+  { id: 'editor', label: 'Board', icon: Grid },
+  { id: 'stats', label: 'Stats', icon: Trophy },
+  { id: 'settings', label: 'Settings', icon: Settings },
+];
+
+const MOBILE_BOTTOM_TABS: readonly { id: NavRoute | 'tools'; label: string; icon: typeof Home }[] = [
+  { id: 'home', label: 'Home', icon: Home },
+  { id: 'play', label: 'Play', icon: Play },
+  { id: 'review', label: 'Review', icon: BarChart3 },
+  { id: 'training', label: 'Puzzles', icon: Puzzle },
+  { id: 'tools', label: 'Tools', icon: MoreHorizontal },
+];
+
+export default function App() {
+  const [workspace, setWorkspace] = useState<PersistedWorkspace>(defaultWorkspace);
+  const [hydrated, setHydrated] = useState(false);
+  const [route, setRoute] = useState<NavRoute>('home');
+  const [zenMode, setZenMode] = useState(false);
+  const [boardFlipped, setBoardFlipped] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [licensesOpen, setLicensesOpen] = useState(false);
+  const [mobileToolsOpen, setMobileToolsOpen] = useState(false);
+  const [selectedReviewGameId, setSelectedReviewGameId] = useState<string | null>(null);
+  const [customAnalyzeFen, setCustomAnalyzeFen] = useState<string | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+  const [engineSnapshot, setEngineSnapshot] = useState<EngineStatusSnapshot>({
+    status: 'idle',
+    error: null,
+  });
+
+  const notify = useCallback((msg: string) => {
+    setToast(msg);
+  }, []);
+
+  useEffect(() => {
+    if (!toast) return;
+    const id = window.setTimeout(() => setToast(null), 2500);
+    return () => window.clearTimeout(id);
+  }, [toast]);
+
+  // Initial load from IndexedDB/localStorage + warm engine worker
+  useEffect(() => {
+    let active = true;
+    loadWorkspace().then((loaded) => {
+      if (!active) return;
+      setWorkspace(loaded);
+      setHydrated(true);
+      soundEngine.setEnabled(loaded.settings.soundEnabled);
+    });
+
+    const unsub = sharedStockfish.subscribeStatus((snap) => {
+      setEngineSnapshot(snap);
+    });
+    void sharedStockfish.ensureReady().catch(() => {
+      // Pack Manager reports status
+    });
+
+    // Check URL parameters for direct start
+    try {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('autostart') === '1' || params.get('route') === 'play') {
+        setRoute('play');
+      }
+    } catch {
+      // URL params unavailable in sandboxed frame
+    }
+
+    return () => {
+      active = false;
+      unsub();
+    };
+  }, []);
+
+  // Hardware back button / browser popstate bridge
+  useEffect(() => {
+    return registerBackNavigationBridge(() => {
+      if (paletteOpen) {
+        setPaletteOpen(false);
+        return true;
+      }
+      if (licensesOpen) {
+        setLicensesOpen(false);
+        return true;
+      }
+      if (mobileToolsOpen) {
+        setMobileToolsOpen(false);
+        return true;
+      }
+      if (zenMode) {
+        setZenMode(false);
+        return true;
+      }
+      if (route !== 'home') {
+        setRoute('home');
+        return true;
+      }
+      return false;
+    });
+  }, [paletteOpen, licensesOpen, mobileToolsOpen, zenMode, route]);
+
+  // Save workspace changes
+  useEffect(() => {
+    if (!hydrated) return;
+    const timer = window.setTimeout(() => {
+      void saveWorkspace(workspace).catch(() => {
+        notify('Warning: storage write failed');
+      });
+    }, 60);
+    return () => window.clearTimeout(timer);
+  }, [workspace, hydrated, notify]);
+
+  // Apply Parlor theme and motion dataset attributes to <html>
+  useEffect(() => {
+    const root = document.documentElement;
+    if (workspace.settings.theme === 'dark') {
+      root.classList.add('dark');
+    } else {
+      root.classList.remove('dark');
+    }
+    const motionAttr = workspace.settings.lowBatteryMode
+      ? 'instant'
+      : workspace.settings.animationSpeed;
+    root.setAttribute('data-motion', motionAttr);
+    root.setAttribute('data-low-battery', workspace.settings.lowBatteryMode ? 'true' : 'false');
+  }, [
+    workspace.settings.theme,
+    workspace.settings.lowBatteryMode,
+    workspace.settings.animationSpeed,
+  ]);
+
+  // Keyboard shortcut Ctrl+K / Cmd+K
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setPaletteOpen((open) => !open);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  const startNewGame = useCallback(
+    (cfg: StartMatchConfig, customInitialFen = DEFAULT_POSITION) => {
+      const resolvedColor: 'w' | 'b' =
+        cfg.playerColor === 'random'
+          ? Math.random() < 0.5
+            ? 'w'
+            : 'b'
+          : cfg.playerColor;
+      const nowIso = new Date().toISOString();
+      const newGame: ActiveGameRecord = {
+        id: `game_${Date.now()}`,
+        mode: cfg.mode,
+        playerColor: resolvedColor,
+        opponentLabel: cfg.opponentLabel,
+        engine: cfg.mode === 'pass_and_play' ? 'local_2p' : 'stockfish19',
+        strength: cfg.strength,
+        timeControl: cfg.timeControl,
+        whiteMs: cfg.timeControl.baseMs,
+        blackMs: cfg.timeControl.baseMs,
+        initialFen: customInitialFen,
+        currentFen: customInitialFen,
+        moves: [],
+        outcome: { status: 'ongoing' },
+        resultToken: '*',
+        startedAtIso: nowIso,
+        updatedAtIso: nowIso,
+      };
+      setBoardFlipped(false);
+      setZenMode(false);
+      setWorkspace((prev) => ({ ...prev, activeGame: newGame }));
+      setRoute('play');
+      notify(`Started ${cfg.opponentLabel}`);
+    },
+    [notify]
+  );
+
+  const handleFinishAndArchive = useCallback((finished: ActiveGameRecord) => {
+    setWorkspace((prev) => {
+      const already = prev.completedGames.some((g) => g.id === finished.id);
+      const nextCompleted: CompletedGameRecord[] = already
+        ? prev.completedGames.map((g) => (g.id === finished.id ? finished : g))
+        : [finished, ...prev.completedGames];
+      return {
+        ...prev,
+        activeGame: finished,
+        completedGames: nextCompleted.slice(0, 200),
+      };
+    });
+  }, []);
+
+  const handleUpdateClockMs = useCallback((whiteMs: number, blackMs: number) => {
+    setWorkspace((prev) => {
+      if (!prev.activeGame || prev.activeGame.outcome.status !== 'ongoing') return prev;
+      if (prev.activeGame.whiteMs === whiteMs && prev.activeGame.blackMs === blackMs) return prev;
+      return {
+        ...prev,
+        activeGame: {
+          ...prev.activeGame,
+          whiteMs,
+          blackMs,
+        },
+      };
+    });
+  }, []);
+
+  const handlePlayFromFen = useCallback(
+    (fen: string) => {
+      const prefs = workspace.settings.picker;
+      const tc =
+        TIME_CONTROL_PRESETS.find((t) => t.id === prefs.timeControlId) ??
+        TIME_CONTROL_PRESETS[5];
+      startNewGame(
+        {
+          mode: 'stockfish19',
+          playerColor: prefs.colorChoice === 'b' ? 'b' : 'w',
+          strength:
+            prefs.strength.kind === 'max'
+              ? { kind: 'max' }
+              : { kind: 'elo', elo: prefs.strength.elo },
+          opponentLabel:
+            prefs.strength.kind === 'max'
+              ? 'Stockfish 19 Max'
+              : `Stockfish 19 (${prefs.strength.elo})`,
+          timeControl: tc,
+        },
+        fen
+      );
+    },
+    [workspace.settings.picker, startNewGame]
+  );
+
+  // Command palette actions
+  const commandActions: CommandPaletteAction[] = useMemo(
+    () => [
+      { id: 'nav-home', label: 'Go to Home', group: 'Navigation', shortcut: 'H', onSelect: () => setRoute('home') },
+      { id: 'nav-play', label: 'Go to Play Studio', group: 'Navigation', shortcut: 'P', onSelect: () => setRoute('play') },
+      { id: 'nav-review', label: 'Go to Game Review', group: 'Navigation', shortcut: 'R', onSelect: () => setRoute('review') },
+      { id: 'nav-history', label: 'Go to Game Archive', group: 'Navigation', onSelect: () => setRoute('history') },
+      { id: 'nav-training', label: 'Go to Rated Puzzles & Openings', group: 'Navigation', onSelect: () => setRoute('training') },
+      { id: 'nav-editor', label: 'Go to Board Editor', group: 'Navigation', onSelect: () => setRoute('editor') },
+      { id: 'nav-stats', label: 'Go to Stats Dashboard', group: 'Navigation', onSelect: () => setRoute('stats') },
+      { id: 'nav-settings', label: 'Go to Settings', group: 'Navigation', onSelect: () => setRoute('settings') },
+      { id: 'act-licenses', label: 'View Licenses & Legal Notices', group: 'Legal', onSelect: () => setLicensesOpen(true) },
+      {
+        id: 'act-flip',
+        label: 'Flip chessboard orientation',
+        group: 'Board',
+        shortcut: 'F',
+        onSelect: () => {
+          setBoardFlipped((f) => !f);
+          notify('Board flipped');
+        },
+      },
+      {
+        id: 'act-zen',
+        label: zenMode ? 'Exit Zen mode' : 'Enter Zen mode',
+        group: 'Board',
+        shortcut: 'Z',
+        onSelect: () => {
+          setRoute('play');
+          setZenMode((z) => !z);
+        },
+      },
+      {
+        id: 'act-theme',
+        label: `Switch to ${workspace.settings.theme === 'dark' ? 'Parlor Light' : 'Parlor Dark'}`,
+        group: 'Theme',
+        shortcut: 'T',
+        onSelect: () =>
+          setWorkspace((prev) => ({
+            ...prev,
+            settings: {
+              ...prev.settings,
+              theme: prev.settings.theme === 'dark' ? 'light' : 'dark',
+            },
+          })),
+      },
+      ...BOARD_THEMES.map((theme) => ({
+        id: `theme-${theme.id}`,
+        label: `Board Palette: ${theme.label}`,
+        group: 'Board Theme',
+        onSelect: () => {
+          setWorkspace((prev) => ({
+            ...prev,
+            settings: { ...prev.settings, boardPalette: theme.id },
+          }));
+          notify(`Switched to ${theme.label} board`);
+        },
+      })),
+      {
+        id: 'act-battery',
+        label: `${workspace.settings.lowBatteryMode ? 'Disable' : 'Enable'} Low Battery mode`,
+        group: 'Accessibility',
+        onSelect: () =>
+          setWorkspace((prev) => ({
+            ...prev,
+            settings: {
+              ...prev.settings,
+              lowBatteryMode: !prev.settings.lowBatteryMode,
+            },
+          })),
+      },
+    ],
+    [workspace.settings, zenMode, notify]
+  );
+
+  const reviewableGames: CompletedGameRecord[] = useMemo(() => {
+    const list = [...workspace.completedGames];
+    if (
+      workspace.activeGame &&
+      workspace.activeGame.moves.length > 0 &&
+      !list.some((g) => g.id === workspace.activeGame?.id)
+    ) {
+      list.unshift(workspace.activeGame);
+    }
+    return list;
+  }, [workspace.completedGames, workspace.activeGame]);
+
+  const handleSaveReviewSummary = (gameId: string, summary: GameReviewSummary) => {
+    setWorkspace((prev) => {
+      const updatedCompleted = prev.completedGames.map((g) =>
+        g.id === gameId ? { ...g, review: summary } : g
+      );
+      if (
+        prev.activeGame?.id === gameId &&
+        !updatedCompleted.some((g) => g.id === gameId)
+      ) {
+        updatedCompleted.unshift({ ...prev.activeGame, review: summary });
+      }
+      return { ...prev, completedGames: updatedCompleted.slice(0, 200) };
+    });
+  };
+
+  return (
+    <div className="flex min-h-screen flex-col parlor-canvas">
+      {/* Removable AI Studio Browser Preview banner */}
+      {!zenMode && !workspace.settings.previewBannerDismissed && (
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--color-parlor-border)] bg-[var(--color-parlor-shell)] px-4 py-2 text-xs">
+          <div className="flex flex-wrap items-center gap-2 text-[var(--color-ivory-muted)]">
+            <span className="font-semibold text-[var(--color-brass-text)]">
+              AI Studio Browser Preview
+            </span>
+            <span>
+              Matches and settings persist in local browser storage.
+            </span>
+            <button
+              type="button"
+              onClick={() => setLicensesOpen(true)}
+              className="font-medium text-[var(--color-ivory)] underline hover:text-[var(--color-brass)]"
+            >
+              AGPL-3.0-or-later and Stockfish GPL-3.0 notices
+            </button>
+          </div>
+          <button
+            type="button"
+            aria-label="Dismiss browser preview banner"
+            onClick={() =>
+              setWorkspace((prev) => ({
+                ...prev,
+                settings: { ...prev.settings, previewBannerDismissed: true },
+              }))
+            }
+            className="flex h-7 w-7 items-center justify-center rounded text-[var(--color-ivory-muted)] hover:text-[var(--color-ivory)]"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
+
+      {/* Top Utility Header (Desktop and Mobile) */}
+      {!zenMode && (
+        <header className="sticky top-0 z-30 border-b border-[var(--color-parlor-border)] bg-[var(--color-parlor-shell)]/95 backdrop-blur-sm">
+          <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-2.5">
+            {/* Logo & Brand Mark */}
+            <button
+              type="button"
+              onClick={() => setRoute('home')}
+              className="flex items-center gap-2.5 text-left"
+            >
+              <CastleEmblem className="h-8 w-8 text-[var(--color-brass-text)]" />
+              <div>
+                <span className="block font-display text-lg font-bold tracking-tight text-[var(--color-ivory)] leading-none">
+                  Levi&apos;s Castle
+                </span>
+                <span className="font-mono-tabular text-[11px] text-[var(--color-ivory-subtle)]">
+                  Stockfish 19: {engineSnapshot.status}
+                </span>
+              </div>
+            </button>
+
+            {/* Desktop Navigation Links */}
+            <nav aria-label="Main navigation" className="hidden items-center gap-1 md:flex">
+              {PRIMARY_NAV_ITEMS.map((item) => {
+                const Icon = item.icon;
+                const active = route === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    aria-current={active ? 'page' : undefined}
+                    onClick={() => setRoute(item.id)}
+                    className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-lg px-3 text-xs font-semibold transition-colors ${
+                      active
+                        ? 'bg-[var(--color-brass)] text-[var(--color-brass-ink)]'
+                        : 'text-[var(--color-ivory-muted)] hover:bg-[var(--color-parlor-elevated)] hover:text-[var(--color-ivory)]'
+                    }`}
+                  >
+                    <Icon className="h-3.5 w-3.5" />
+                    <span>{item.label}</span>
+                  </button>
+                );
+              })}
+            </nav>
+
+            {/* Utility actions: Command Palette, Theme, Licenses */}
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                aria-label="Open command palette"
+                onClick={() => setPaletteOpen(true)}
+                className="lr-press inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-[var(--color-parlor-border-strong)] bg-[var(--color-parlor-surface)] px-2.5 font-mono-tabular text-xs text-[var(--color-ivory)] hover:border-[var(--color-brass)]"
+              >
+                <Command className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Ctrl+K</span>
+              </button>
+
+              <button
+                type="button"
+                aria-label="View legal notices and licenses"
+                onClick={() => setLicensesOpen(true)}
+                className="lr-press flex h-[38px] w-[38px] items-center justify-center rounded-lg border border-[var(--color-parlor-border-strong)] bg-[var(--color-parlor-surface)] text-[var(--color-ivory)] hover:border-[var(--color-brass)]"
+                title="Licenses and Legal Notices"
+              >
+                <Scale className="h-4 w-4" />
+              </button>
+
+              <button
+                type="button"
+                aria-label={`Switch to ${workspace.settings.theme === 'dark' ? 'Parlor Light' : 'Parlor Dark'} theme`}
+                onClick={() =>
+                  setWorkspace((prev) => ({
+                    ...prev,
+                    settings: {
+                      ...prev.settings,
+                      theme: prev.settings.theme === 'dark' ? 'light' : 'dark',
+                    },
+                  }))
+                }
+                className="lr-press flex h-[38px] w-[38px] items-center justify-center rounded-lg border border-[var(--color-parlor-border-strong)] bg-[var(--color-parlor-surface)] text-[var(--color-ivory)] hover:border-[var(--color-brass)]"
+              >
+                {workspace.settings.theme === 'dark' ? (
+                  <Sun className="h-4 w-4" />
+                ) : (
+                  <Moon className="h-4 w-4" />
+                )}
+              </button>
+            </div>
+          </div>
+        </header>
+      )}
+
+      {/* Main Content Viewport */}
+      <main className="mx-auto flex-1 w-full max-w-6xl px-4 py-5">
+        {route === 'home' && (
+          <HomeScreen
+            workspace={workspace}
+            onChangePickerPrefs={(picker) =>
+              setWorkspace((prev) => ({
+                ...prev,
+                settings: { ...prev.settings, picker },
+              }))
+            }
+            onStartMatch={(cfg) => startNewGame(cfg)}
+            onResumeActive={() => setRoute('play')}
+            onNavigate={setRoute}
+          />
+        )}
+
+        {route === 'play' && (
+          <PlayScreen
+            game={workspace.activeGame}
+            settings={workspace.settings}
+            zenMode={zenMode}
+            onToggleZenMode={() => setZenMode((z) => !z)}
+            onUpdateGame={(next) =>
+              setWorkspace((prev) => ({ ...prev, activeGame: next }))
+            }
+            onFinishAndArchiveGame={handleFinishAndArchive}
+            onOpenReview={() => {
+              if (workspace.activeGame) setSelectedReviewGameId(workspace.activeGame.id);
+              setCustomAnalyzeFen(null);
+              setRoute('review');
+            }}
+            onNotify={notify}
+            boardFlipped={boardFlipped}
+            onToggleFlip={() => {
+              setBoardFlipped((f) => !f);
+              notify('Board flipped');
+            }}
+            onUpdateClockMs={handleUpdateClockMs}
+          />
+        )}
+
+        {route === 'review' && (
+          <ReviewScreen
+            games={reviewableGames}
+            selectedGameId={selectedReviewGameId}
+            initialCustomFen={customAnalyzeFen}
+            reviewDepth={workspace.settings.stockfishReviewDepth}
+            boardPalette={workspace.settings.boardPalette}
+            onSelectGame={(id) => {
+              setCustomAnalyzeFen(null);
+              setSelectedReviewGameId(id);
+            }}
+            onSaveReviewSummary={handleSaveReviewSummary}
+            onPlayFromFen={handlePlayFromFen}
+            onNotify={notify}
+          />
+        )}
+
+        {route === 'history' && (
+          <HistoryScreen
+            games={workspace.completedGames}
+            onImportGame={(record) =>
+              setWorkspace((prev) => ({
+                ...prev,
+                completedGames: [record, ...prev.completedGames].slice(0, 200),
+              }))
+            }
+            onOpenReview={(id) => {
+              setCustomAnalyzeFen(null);
+              setSelectedReviewGameId(id);
+              setRoute('review');
+            }}
+            onPlayFromFen={handlePlayFromFen}
+            onNotify={notify}
+          />
+        )}
+
+        {route === 'training' && (
+          <TrainingScreen
+            puzzleState={workspace.puzzles}
+            openingState={workspace.openings}
+            boardPalette={workspace.settings.boardPalette}
+            onUpdatePuzzles={(puzzles) =>
+              setWorkspace((prev) => ({ ...prev, puzzles }))
+            }
+            onUpdateOpenings={(openings) =>
+              setWorkspace((prev) => ({ ...prev, openings }))
+            }
+            onNotify={notify}
+          />
+        )}
+
+        {route === 'editor' && (
+          <BoardEditorScreen
+            boardPalette={workspace.settings.boardPalette}
+            onPlayFromFen={handlePlayFromFen}
+            onAnalyzeFen={(fen) => {
+              setCustomAnalyzeFen(fen);
+              setRoute('review');
+            }}
+            onNotify={notify}
+          />
+        )}
+
+        {route === 'stats' && (
+          <StatsScreen workspace={workspace} loading={!hydrated} />
+        )}
+
+        {route === 'settings' && (
+          <SettingsScreen
+            workspace={workspace}
+            engineStatus={engineSnapshot}
+            onUpdateSettings={(settings: AppSettings) => {
+              setWorkspace((prev) => ({ ...prev, settings }));
+              notify('Settings saved');
+            }}
+            onOpenLicenses={() => setLicensesOpen(true)}
+            onWipeAllData={async () => {
+              const reset = await wipeWorkspaceStorage();
+              setWorkspace(reset);
+              setSelectedReviewGameId(null);
+              setCustomAnalyzeFen(null);
+              notify('Local data erased');
+            }}
+            onNotify={notify}
+          />
+        )}
+      </main>
+
+      {/* Mobile 5-Tab Bottom Bar (< 768px) */}
+      {!zenMode && (
+        <nav
+          aria-label="Mobile navigation"
+          className="sticky bottom-0 z-30 border-t border-[var(--color-parlor-border)] bg-[var(--color-parlor-shell)]/95 pb-safe backdrop-blur-md md:hidden"
+        >
+          <div className="grid grid-cols-5 px-2 py-1.5">
+            {MOBILE_BOTTOM_TABS.map((tab) => {
+              const Icon = tab.icon;
+              const active = tab.id === 'tools' ? mobileToolsOpen : route === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  aria-label={tab.label}
+                  onClick={() => {
+                    if (tab.id === 'tools') {
+                      setMobileToolsOpen(true);
+                    } else {
+                      setRoute(tab.id);
+                    }
+                  }}
+                  className={`flex flex-col items-center justify-center gap-0.5 rounded-lg py-1 text-[11px] font-medium transition-colors ${
+                    active
+                      ? 'text-[var(--color-brass-text)]'
+                      : 'text-[var(--color-ivory-subtle)] hover:text-[var(--color-ivory)]'
+                  }`}
+                >
+                  <Icon className="h-5 w-5" />
+                  <span>{tab.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        </nav>
+      )}
+
+      {/* Mobile Tools Bottom Sheet */}
+      <MobileBottomSheet
+        open={mobileToolsOpen}
+        title="Workbench Tools"
+        onClose={() => setMobileToolsOpen(false)}
+      >
+        <div className="grid grid-cols-2 gap-2.5 py-1">
+          <button
+            type="button"
+            onClick={() => {
+              setMobileToolsOpen(false);
+              setRoute('editor');
+            }}
+            className="lr-bevel-card lr-press flex items-center gap-2.5 rounded-lg p-3 text-left"
+          >
+            <Grid className="h-4 w-4 text-[var(--color-brass-text)]" />
+            <div>
+              <p className="text-xs font-semibold text-[var(--color-ivory)]">Board Editor</p>
+              <p className="text-[10px] text-[var(--color-ivory-subtle)]">Compose FEN</p>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setMobileToolsOpen(false);
+              setRoute('history');
+            }}
+            className="lr-bevel-card lr-press flex items-center gap-2.5 rounded-lg p-3 text-left"
+          >
+            <History className="h-4 w-4 text-[var(--color-brass-text)]" />
+            <div>
+              <p className="text-xs font-semibold text-[var(--color-ivory)]">Game Archive</p>
+              <p className="text-[10px] text-[var(--color-ivory-subtle)]">PGN tools</p>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setMobileToolsOpen(false);
+              setRoute('stats');
+            }}
+            className="lr-bevel-card lr-press flex items-center gap-2.5 rounded-lg p-3 text-left"
+          >
+            <Trophy className="h-4 w-4 text-[var(--color-brass-text)]" />
+            <div>
+              <p className="text-xs font-semibold text-[var(--color-ivory)]">Stats</p>
+              <p className="text-[10px] text-[var(--color-ivory-subtle)]">Ratings & wins</p>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setMobileToolsOpen(false);
+              setRoute('settings');
+            }}
+            className="lr-bevel-card lr-press flex items-center gap-2.5 rounded-lg p-3 text-left"
+          >
+            <Settings className="h-4 w-4 text-[var(--color-brass-text)]" />
+            <div>
+              <p className="text-xs font-semibold text-[var(--color-ivory)]">Settings</p>
+              <p className="text-[10px] text-[var(--color-ivory-subtle)]">Packs & legal</p>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setMobileToolsOpen(false);
+              setLicensesOpen(true);
+            }}
+            className="lr-bevel-card lr-press col-span-2 flex items-center gap-2.5 rounded-lg p-3 text-left"
+          >
+            <Scale className="h-4 w-4 text-[var(--color-brass-text)]" />
+            <div>
+              <p className="text-xs font-semibold text-[var(--color-ivory)]">Licenses and Legal Notices</p>
+              <p className="text-[10px] text-[var(--color-ivory-subtle)]">AGPL-3.0, Stockfish GPL-3.0, third-party</p>
+            </div>
+          </button>
+        </div>
+      </MobileBottomSheet>
+
+      {/* Global Modals */}
+      <CommandPalette
+        open={paletteOpen}
+        actions={commandActions}
+        onClose={() => setPaletteOpen(false)}
+      />
+
+      <LicensesModal
+        open={licensesOpen}
+        onClose={() => setLicensesOpen(false)}
+      />
+
+      {/* Toast Notification */}
+      {toast && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed bottom-16 right-4 z-50 rounded-lg border border-[var(--color-brass)] bg-[var(--color-parlor-modal)] px-4 py-2.5 text-xs font-semibold text-[var(--color-ivory)] shadow-xl md:bottom-5"
+        >
+          {toast}
+        </div>
+      )}
+    </div>
+  );
+}

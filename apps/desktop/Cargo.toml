@@ -1,0 +1,18 @@
+[package]
+name = "levis-castle-desktop"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Levi's Castle native PC desktop shell (iced 0.14.0, MIT; M3 shell, full P0 wiring in M4)."
+
+[lints]
+workspace = true
+
+[dependencies]
+chess-core = { path = "../../crates/chess-core" }
+engine-host = { path = "../../crates/engine-host" }
+shakmaty = { workspace = true }
+serde_json = { workspace = true }
+# TODO(Verify exact iced 0.14.0 feature names on local cargo check)
+iced = { workspace = true, features = ["svg", "canvas"] }

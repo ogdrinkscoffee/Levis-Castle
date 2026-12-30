@@ -1,0 +1,144 @@
+name: Release — Levi's Castle Packaging, SBOM & Checksums
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      channel:
+        description: Release channel
+        required: true
+        default: beta
+        type: choice
+        options:
+          - nightly
+          - beta
+          - stable
+
+permissions: read-all
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify-gates:
+    name: Pre-Release Docs, Fail-Closed Manifest & Budget Checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4 # TODO(BLOCKED-MANUAL): pin verified 40-char SHA before enabling
+      - uses: actions/setup-python@v5 # TODO(BLOCKED-MANUAL): pin verified 40-char SHA before enabling
+        with:
+          python-version: "3.11"
+      - name: Verify canonical docs, manifests, scripts & ACT registry
+        run: python3 scripts/check_docs.py
+
+  build-desktop:
+    name: Desktop Release (${{ matrix.os }})
+    needs: verify-gates
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            bin: levis-castle-desktop
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            bin: levis-castle-desktop.exe
+          - os: macos-latest
+            target: aarch64-apple-darwin
+            bin: levis-castle-desktop
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4 # TODO(BLOCKED-MANUAL): pin verified 40-char SHA before enabling
+      - uses: dtolnay/rust-toolchain@stable # TODO(BLOCKED-MANUAL): pin verified 40-char SHA before enabling
+        with:
+          targets: ${{ matrix.target }}
+      - uses: actions/setup-python@v5 # TODO(BLOCKED-MANUAL): pin verified 40-char SHA before enabling
+        with:
+          python-version: "3.11"
+      - name: Linux desktop libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libx11-dev \
+            libvulkan-dev libfontconfig1-dev pkg-config
+      - name: Build stripped release binary & verify budgets (zero .pdb leakage)
+        run: |
+          cargo build --release --locked --target ${{ matrix.target }} -p levis-castle-desktop
+          mkdir -p dist/${{ matrix.target }}
+          cp target/${{ matrix.target }}/release/${{ matrix.bin }} dist/${{ matrix.target }}/
+          python3 scripts/verify_desktop_release.py dist/${{ matrix.target }}
+      - uses: actions/upload-artifact@v4 # TODO(BLOCKED-MANUAL): pin verified 40-char SHA before enabling
+        with:
+          name: desktop-${{ matrix.target }}
+          path: dist/${{ matrix.target }}/
+
+  build-android:
+    name: Android arm64-v8a Release APK/AAB + 16 KB Alignment Gate
+    needs: verify-gates
+    environment: release-signing # TODO(BLOCKED-MANUAL): configure protected Android keystore secrets in GitHub Environment
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4 # TODO(BLOCKED-MANUAL): pin verified 40-char SHA before enabling
+      - uses: actions/setup-java@v4 # TODO(BLOCKED-MANUAL): pin verified 40-char SHA before enabling
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: android-actions/setup-android@v3 # TODO(BLOCKED-MANUAL): pin verified 40-char SHA before enabling
+      - uses: dtolnay/rust-toolchain@stable # TODO(BLOCKED-MANUAL): pin verified 40-char SHA before enabling
+        with:
+          targets: aarch64-linux-android
+      - name: Build UniFFI arm64-v8a shared library & Android release APK/AAB
+        env:
+          ANDROID_NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/28.0.12674087
+          CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS: "-C link-arg=-Wl,-z,max-page-size=16384"
+        run: |
+          sdkmanager "platforms;android-36" "build-tools;36.0.0" "ndk;28.0.12674087"
+          cargo install --locked cargo-ndk
+          cargo ndk -t arm64-v8a -o apps/android/app/src/main/jniLibs build --release -p chess-core --features uniffi
+          cd apps/android && ./gradlew clean assembleRelease bundleRelease
+      - name: Verify 16 KB ELF alignment, zipalign -P 16 & APK signature
+        run: |
+          chmod +x scripts/verify_16kb_elf.sh
+          ./scripts/verify_16kb_elf.sh apps/android/app/build/outputs/apk/release/app-release.apk
+      - uses: actions/upload-artifact@v4 # TODO(BLOCKED-MANUAL): pin verified 40-char SHA before enabling
+        with:
+          name: android-arm64
+          path: |
+            apps/android/app/build/outputs/apk/release/*.apk
+            apps/android/app/build/outputs/bundle/release/*.aab
+
+  sbom-and-publish:
+    name: Generate CycloneDX SBOM, SHA256SUMS & Release Attestation
+    needs: [build-desktop, build-android]
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4 # TODO(BLOCKED-MANUAL): pin verified 40-char SHA before enabling
+      - uses: dtolnay/rust-toolchain@stable # TODO(BLOCKED-MANUAL): pin verified 40-char SHA before enabling
+      - uses: actions/download-artifact@v4 # TODO(BLOCKED-MANUAL): pin verified 40-char SHA before enabling
+        with:
+          path: release-artifacts
+      - name: Generate CycloneDX SBOM & SHA256SUMS.txt
+        run: |
+          cargo install --locked cargo-cyclonedx
+          cargo cyclonedx --format json --output-prefix bom
+          mv bom*.json release-artifacts/
+          (cd release-artifacts && find . -type f ! -name SHA256SUMS.txt -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS.txt)
+      - name: Emit SLSA build provenance attestation
+        uses: actions/attest-build-provenance@v2 # TODO(BLOCKED-MANUAL): pin verified 40-char SHA before enabling
+        with:
+          subject-path: release-artifacts/**/*
+      - name: Publish draft GitHub Release (only when triggered by tag)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2 # TODO(BLOCKED-MANUAL): pin verified 40-char SHA before enabling
+        with:
+          draft: true
+          files: release-artifacts/**/*

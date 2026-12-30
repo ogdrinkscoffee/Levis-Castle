@@ -1,0 +1,22 @@
+{
+  "$schema_version": 1,
+  "project": "Levi's Castle",
+  "policy": "fail-closed",
+  "note": "Do NOT set enabled=true or invent a SHA-256 digest until the official upstream Maia-3 5m hash and weight distribution license are verified (ADR-0004, Q30).",
+  "models": [
+    {
+      "id": "maia3_5m",
+      "filename": "maia3_5m.onnx",
+      "elo_range": {
+        "min": 600,
+        "max": 2600
+      },
+      "expectedBytes": 22550022,
+      "sha256": null,
+      "upstream_license": null,
+      "source_url": null,
+      "enabled": false,
+      "status": "BLOCKED_MANUAL_AWAITING_UPSTREAM_SHA256_AND_LICENSE"
+    }
+  ]
+}

@@ -1,0 +1,35 @@
+node_modules/
+build/
+dist/
+coverage/
+.DS_Store
+*.log
+# Local agent & browser verification artifacts (never commit)
+.aistudio/
+.playwright-cli/
+
+# Environment & secret files (never commit)
+.env
+.env.*
+!.env.example
+
+# Firebase native configs & emulator logs (never commit)
+google-services.json
+GoogleService-Info.plist
+firebase-debug.log*
+firestore-debug.log*
+ui-debug.log*
+.firebase/
+
+# Service accounts, keys & mobile signing artifacts (never commit)
+*service-account*.json
+*firebase-adminsdk*.json
+*.jks
+*.keystore
+*.p8
+*.p12
+*.mobileprovision
+key.properties
+
+# Local neural model weights (user-supplied at runtime; never commit)
+*.onnx

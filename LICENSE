@@ -1,0 +1,22 @@
+Levi's Castle — License Notice (`AGPL-3.0-or-later`)
+
+SPDX-License-Identifier: AGPL-3.0-or-later
+
+This repository is licensed under the GNU Affero General Public License,
+version 3 or (at your option) any later version (`AGPL-3.0-or-later`).
+
+IMPORTANT — VERBATIM LICENSE TEXT REQUIRED BEFORE PUBLIC RELEASE (`Blocked (Manual)`):
+The full verbatim FSF GNU Affero General Public License v3.0 text is intentionally
+NOT reproduced from memory in this sandbox. Prior to tagging a public release, fetch
+and commit the unmodified verbatim file directly from:
+
+    https://www.gnu.org/licenses/agpl-3.0.txt
+
+Verify compatibility and attribution details in `THIRD_PARTY_NOTICES.md` and
+`docs/adr/0002-agpl3-licensing-and-ios-deferral.md`.
+
+Summary of key project licensing rules:
+- `deny.toml` allows: AGPL-3.0-or-later, GPL-3.0-or-later, MPL-2.0, MIT, Apache-2.0,
+  BSD-2-Clause, BSD-3-Clause, ISC, OFL-1.1, CC0-1.0, Unicode-3.0.
+- `deny.toml` excludes/denies: GPL-3.0-only, SSPL-1.0, BUSL-1.1, CC-BY-NC-*, UNKNOWN.
+- iOS App Store distribution is deferred pending AGPLv3 §6/§7 DRM legal review.
