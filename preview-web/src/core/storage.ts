@@ -15,7 +15,7 @@ export type ThemeMode = 'dark' | 'light';
 
 export interface ActiveGameRecord {
   id: string;
-  mode: 'stockfish19' | 'pass_and_play';
+  mode: 'maia3' | 'stockfish19' | 'pass_and_play';
   playerColor: 'w' | 'b';
   opponentLabel: string;
   engine: EngineKind | 'local_2p';

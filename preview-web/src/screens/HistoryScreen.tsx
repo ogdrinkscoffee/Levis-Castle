@@ -130,7 +130,7 @@ export function HistoryScreen({
           Game Archive and PGN Tools
         </h1>
         <p className="text-sm text-[var(--color-ivory-muted)]">
-          Inspect your locally saved match history, import standard PGN games, and export Seven-Tag Roster PGNs.
+          Inspect your locally saved match history, import standard PGN games, and export standard PGN files.
         </p>
       </div>
 

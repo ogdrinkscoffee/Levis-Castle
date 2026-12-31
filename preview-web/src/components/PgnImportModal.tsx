@@ -37,7 +37,7 @@ export function PgnImportModal({ open, onClose, onImport }: PgnImportModalProps)
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="lr-pb-safe flex max-h-[calc(var(--vvh,100svh)-24px)] w-full max-w-[480px] flex-col overflow-hidden rounded-md border border-[var(--color-parlor-border-strong)] bg-[var(--color-parlor-modal)] shadow-2xl">
+      <div className="lr-pb-safe flex max-h-[85dvh] w-full max-w-[480px] flex-col overflow-hidden rounded-md border border-[var(--color-parlor-border-strong)] bg-[var(--color-parlor-modal)] shadow-2xl">
         <div className="flex items-center justify-between border-b border-[var(--color-parlor-border)] px-5 py-3.5">
           <h2 className="font-display flex items-center gap-2 text-xl font-semibold text-[var(--color-ivory)]">
             <Upload className="h-4 w-4 text-[var(--color-brass)]" aria-hidden="true" />
@@ -53,7 +53,7 @@ export function PgnImportModal({ open, onClose, onImport }: PgnImportModalProps)
           </button>
         </div>
 
-        <div className="lr-scroll space-y-4 overflow-y-auto px-5 py-4">
+        <div className="lr-scroll min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
           <div>
             <label
               htmlFor="pgn-import-textarea"

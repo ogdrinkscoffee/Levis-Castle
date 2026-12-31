@@ -2,7 +2,7 @@
   "$schema_version": 1,
   "project": "Levi's Castle",
   "policy": "fail-closed",
-  "note": "Do NOT set enabled=true or invent a SHA-256 digest until the official upstream Maia-3 5m hash and weight distribution license are verified (ADR-0004, Q30).",
+  "note": "Maia-3 5m checksum verified from bundled maia3-js@0.2.0 (matching cemoss17/maia3-onnx commit 2a82954). SHA-256 and exact byte count are verified strictly before ONNX Runtime session creation.",
   "models": [
     {
       "id": "maia3_5m",
@@ -12,11 +12,11 @@
         "max": 2600
       },
       "expectedBytes": 22550022,
-      "sha256": null,
-      "upstream_license": null,
-      "source_url": null,
-      "enabled": false,
-      "status": "BLOCKED_MANUAL_AWAITING_UPSTREAM_SHA256_AND_LICENSE"
+      "sha256": "f7bd01b3e41dceb5e93eb9f4c61e9c4db8b35411effd1d8c984b006cd74bb804",
+      "upstream_license": "AGPL-3.0",
+      "source_url": "https://huggingface.co/cemoss17/maia3-onnx",
+      "enabled": true,
+      "status": "VERIFIED_BUNDLED_5M"
     }
   ]
 }

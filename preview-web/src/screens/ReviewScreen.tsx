@@ -269,7 +269,7 @@ export function ReviewScreen({
             Game Review and Analysis
           </h1>
           <p className="text-sm text-[var(--color-ivory-muted)]">
-            Stockfish 19 MultiPV=2 win-probability move classification with accuracy scores and per-ply evals.
+            Move-by-move accuracy and analysis powered locally on your device.
           </p>
         </div>
 
@@ -303,16 +303,14 @@ export function ReviewScreen({
       )}
 
       <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-12">
-        <div className="flex flex-col gap-3 lg:col-span-7">
-          <div className="flex items-stretch gap-3">
-            <div className="flex py-1">
-              <EvalBar
-                whiteCp={evalForBar.whiteCp}
-                whiteMate={evalForBar.whiteMate}
-                orientation={flipped ? 'black' : 'white'}
-              />
-            </div>
-            <div className="flex-1">
+        <div className="mx-auto flex w-full max-w-[560px] min-w-0 flex-col gap-3 lg:col-span-7">
+          <div className="flex items-stretch gap-1.5">
+            <EvalBar
+              whiteCp={evalForBar.whiteCp}
+              whiteMate={evalForBar.whiteMate}
+              orientation={flipped ? 'black' : 'white'}
+            />
+            <div className="min-w-0 flex-1">
               <ChessBoard
                 fen={currentFen}
                 orientation={flipped ? 'black' : 'white'}
@@ -325,13 +323,13 @@ export function ReviewScreen({
           </div>
 
           {/* Transport Navigation Deck */}
-          <div className="lr-bevel-card flex flex-wrap items-center justify-between gap-2 rounded-xl p-3">
+          <div className="lr-bevel-card flex flex-wrap items-center justify-between gap-2 rounded-xl p-2.5">
             <div className="flex items-center gap-1 font-mono-tabular">
               <button
                 type="button"
                 aria-label="First move (Home)"
                 onClick={() => setSelectedPly(0)}
-                className="lr-press flex h-9 w-9 items-center justify-center rounded border border-[var(--color-parlor-border)] bg-[var(--color-parlor-bg)] text-[var(--color-ivory)] hover:border-[var(--color-brass)]"
+                className="lr-press flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[var(--color-parlor-border)] bg-[var(--color-parlor-bg)] text-[var(--color-ivory)] hover:border-[var(--color-brass)]"
               >
                 <ChevronsLeft className="h-4 w-4" />
               </button>
@@ -339,11 +337,11 @@ export function ReviewScreen({
                 type="button"
                 aria-label="Previous move (Left arrow)"
                 onClick={() => setSelectedPly((p) => Math.max(0, p - 1))}
-                className="lr-press flex h-9 w-9 items-center justify-center rounded border border-[var(--color-parlor-border)] bg-[var(--color-parlor-bg)] text-[var(--color-ivory)] hover:border-[var(--color-brass)]"
+                className="lr-press flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[var(--color-parlor-border)] bg-[var(--color-parlor-bg)] text-[var(--color-ivory)] hover:border-[var(--color-brass)]"
               >
                 <ChevronLeft className="h-4 w-4" />
               </button>
-              <span className="min-w-[68px] text-center text-xs font-semibold text-[var(--color-ivory)]">
+              <span className="min-w-[60px] whitespace-nowrap text-center text-xs font-semibold text-[var(--color-ivory)]">
                 {selectedPly} / {activeTarget ? activeTarget.moves.length : 0}
               </span>
               <button
@@ -354,7 +352,7 @@ export function ReviewScreen({
                     activeTarget ? Math.min(activeTarget.moves.length, p + 1) : 0
                   )
                 }
-                className="lr-press flex h-9 w-9 items-center justify-center rounded border border-[var(--color-parlor-border)] bg-[var(--color-parlor-bg)] text-[var(--color-ivory)] hover:border-[var(--color-brass)]"
+                className="lr-press flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[var(--color-parlor-border)] bg-[var(--color-parlor-bg)] text-[var(--color-ivory)] hover:border-[var(--color-brass)]"
               >
                 <ChevronRight className="h-4 w-4" />
               </button>
@@ -364,26 +362,27 @@ export function ReviewScreen({
                 onClick={() =>
                   setSelectedPly(activeTarget ? activeTarget.moves.length : 0)
                 }
-                className="lr-press flex h-9 w-9 items-center justify-center rounded border border-[var(--color-parlor-border)] bg-[var(--color-parlor-bg)] text-[var(--color-ivory)] hover:border-[var(--color-brass)]"
+                className="lr-press flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[var(--color-parlor-border)] bg-[var(--color-parlor-bg)] text-[var(--color-ivory)] hover:border-[var(--color-brass)]"
               >
                 <ChevronsRight className="h-4 w-4" />
               </button>
             </div>
 
-            <div className="flex items-center gap-1.5">
+            <div className="flex flex-wrap items-center gap-1.5">
               <button
                 type="button"
                 onClick={() => setFlipped((f) => !f)}
-                className="lr-press flex h-9 w-9 items-center justify-center rounded border border-[var(--color-parlor-border)] bg-[var(--color-parlor-bg)] text-[var(--color-ivory)] hover:border-[var(--color-brass)]"
+                className="lr-press inline-flex h-9 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-[var(--color-parlor-border)] bg-[var(--color-parlor-bg)] px-2.5 text-xs font-medium text-[var(--color-ivory)] hover:border-[var(--color-brass)]"
                 title="Flip board orientation"
                 aria-label="Flip board"
               >
                 <RotateCw className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Flip</span>
               </button>
               <button
                 type="button"
                 onClick={() => onPlayFromFen(currentFen)}
-                className="lr-press inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[var(--color-parlor-border-strong)] bg-[var(--color-parlor-surface)] px-3 text-xs font-medium text-[var(--color-ivory)] hover:border-[var(--color-brass)]"
+                className="lr-press inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-[var(--color-parlor-border-strong)] bg-[var(--color-parlor-surface)] px-3 text-xs font-medium text-[var(--color-ivory)] hover:border-[var(--color-brass)]"
               >
                 <Play className="h-3.5 w-3.5" />
                 Play from here
@@ -391,10 +390,12 @@ export function ReviewScreen({
               <button
                 type="button"
                 onClick={handleExportPng}
-                className="lr-press inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[var(--color-parlor-border-strong)] bg-[var(--color-parlor-surface)] px-2.5 text-xs font-medium text-[var(--color-ivory-muted)] hover:text-[var(--color-ivory)]"
+                className="lr-press inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-[var(--color-parlor-border-strong)] bg-[var(--color-parlor-surface)] px-2.5 text-xs font-medium text-[var(--color-ivory-muted)] hover:text-[var(--color-ivory)]"
                 title="Export position as high-res PNG"
+                aria-label="Export position image"
               >
                 <Camera className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Export</span>
               </button>
             </div>
           </div>
@@ -471,7 +472,7 @@ export function ReviewScreen({
         </div>
 
         {/* Right Aside: Review Engine Runner, Accuracy Cards, Tier Pills & Ply List */}
-        <aside className="flex flex-col gap-4 lg:col-span-5">
+        <aside className="flex min-w-0 flex-col gap-4 lg:col-span-5">
           {/* Review Runner & Accuracy */}
           <div className="lr-bevel-card flex flex-col gap-3 rounded-xl p-4">
             <div className="flex items-center justify-between gap-2">
@@ -622,29 +623,38 @@ export function ReviewScreen({
             )}
           </div>
 
-          {/* Quick Paste PGN */}
-          <div className="lr-bevel-card flex flex-col gap-2 rounded-xl p-4">
-            <label htmlFor="review-pgn-paste" className="text-xs font-semibold text-[var(--color-ivory)]">
-              Paste PGN to analyze
-            </label>
-            <textarea
-              id="review-pgn-paste"
-              rows={3}
-              value={pgnPaste}
-              onChange={(e) => setPgnPaste(e.target.value)}
-              placeholder='[Event "Match"] 1. e4 e5 2. Nf3 Nc6 *'
-              className="font-mono-tabular w-full rounded-lg border border-[var(--color-parlor-border-strong)] bg-[var(--color-parlor-bg)] p-2.5 text-xs text-[var(--color-ivory)] placeholder:text-[var(--color-ivory-subtle)] focus:border-[var(--color-brass)] focus:outline-none"
-            />
-            <button
-              type="button"
-              disabled={!pgnPaste.trim()}
-              onClick={handleLoadPgn}
-              className="lr-press inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-lg border border-[var(--color-parlor-border-strong)] bg-[var(--color-parlor-surface)] px-3 text-xs font-medium text-[var(--color-ivory)] hover:border-[var(--color-brass)] disabled:opacity-40"
-            >
-              <Upload className="h-3.5 w-3.5" />
-              Load PGN into Review
-            </button>
-          </div>
+          {/* Collapsible Quick Paste PGN */}
+          <details className="lr-bevel-card group rounded-xl p-4">
+            <summary className="cursor-pointer list-none text-xs font-semibold text-[var(--color-ivory)] flex items-center justify-between gap-2">
+              <span>Paste PGN to analyze</span>
+              <span className="text-[11px] font-medium text-[var(--color-ivory-subtle)] group-open:hidden">
+                Open
+              </span>
+              <span className="hidden text-[11px] font-medium text-[var(--color-ivory-subtle)] group-open:inline">
+                Hide
+              </span>
+            </summary>
+            <div className="mt-3 flex flex-col gap-2">
+              <textarea
+                id="review-pgn-paste"
+                aria-label="Paste PGN to analyze"
+                rows={3}
+                value={pgnPaste}
+                onChange={(e) => setPgnPaste(e.target.value)}
+                placeholder='[Event "Match"] 1. e4 e5 2. Nf3 Nc6 *'
+                className="font-mono-tabular w-full rounded-lg border border-[var(--color-parlor-border-strong)] bg-[var(--color-parlor-bg)] p-2.5 text-xs text-[var(--color-ivory)] placeholder:text-[var(--color-ivory-subtle)] focus:border-[var(--color-brass)] focus:outline-none"
+              />
+              <button
+                type="button"
+                disabled={!pgnPaste.trim()}
+                onClick={handleLoadPgn}
+                className="lr-press inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-lg border border-[var(--color-parlor-border-strong)] bg-[var(--color-parlor-surface)] px-3 text-xs font-medium text-[var(--color-ivory)] hover:border-[var(--color-brass)] disabled:opacity-40"
+              >
+                <Upload className="h-3.5 w-3.5" />
+                Load PGN into Review
+              </button>
+            </div>
+          </details>
         </aside>
       </div>
     </div>

@@ -1,6 +1,14 @@
 import { useEffect, useState } from 'react';
 import { ExternalLink, FileText, Lock, Scale, ShieldCheck, X } from 'lucide-react';
-import { REPO_SOURCE_URL, STOCKFISH_JS_SOURCE_URL, getMaia3PackStatus } from '../core/parlorData';
+import {
+  MAIA3_JS_SOURCE_URL,
+  MAIA3_ONNX_SOURCE_URL,
+  MAIA3_SOURCE_URL,
+  ORT_WEB_SOURCE_URL,
+  REPO_SOURCE_URL,
+  STOCKFISH_JS_SOURCE_URL,
+  getMaia3PackStatus,
+} from '../core/parlorData';
 
 export interface LicensesModalProps {
   readonly open: boolean;
@@ -10,6 +18,34 @@ export interface LicensesModalProps {
 type LicenseTab = 'summary' | 'gpl3' | 'libraries';
 
 const LIBRARY_NOTICES = [
+  {
+    name: 'Maia-3 (CSSLab/maia3 — Chessformer, ICLR 2026)',
+    license: 'AGPL-3.0',
+    scope: 'Human-like chess policy and WDL neural network model weights (5M variant)',
+    copyright: 'Monroe et al. / CSSLab (University of Toronto)',
+    source: MAIA3_SOURCE_URL,
+  },
+  {
+    name: 'cemoss17/maia3-onnx (maia3_5m.onnx, commit 2a82954)',
+    license: 'AGPL-3.0',
+    scope: 'Dynamic-batch ONNX Runtime export (22,550,022 bytes)',
+    copyright: 'cemoss17 & CSSLab',
+    source: MAIA3_ONNX_SOURCE_URL,
+  },
+  {
+    name: 'maia3-js (0.2.0)',
+    license: 'MIT',
+    scope: 'Browser & Node Maia-3 inference driver and board history tokenizer',
+    copyright: 'Copyright (c) 2026 Cem Unuvar',
+    source: MAIA3_JS_SOURCE_URL,
+  },
+  {
+    name: 'onnxruntime-web (1.31.1)',
+    license: 'MIT',
+    scope: 'Single-threaded WebAssembly neural inference runtime',
+    copyright: 'Microsoft Corporation',
+    source: ORT_WEB_SOURCE_URL,
+  },
   {
     name: 'Stockfish 19 Lite (stockfish@19.0.2 / sf_19)',
     license: 'GPL-3.0',
@@ -108,7 +144,7 @@ export function LicensesModal({ open, onClose }: LicensesModalProps) {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="lr-pb-safe flex max-h-[calc(var(--vvh,100svh)-24px)] w-full max-w-[680px] flex-col overflow-hidden rounded-md border border-[var(--color-parlor-border-strong)] bg-[var(--color-parlor-modal)] shadow-2xl">
+      <div className="lr-pb-safe flex max-h-[85dvh] w-full max-w-[680px] flex-col overflow-hidden rounded-md border border-[var(--color-parlor-border-strong)] bg-[var(--color-parlor-modal)] shadow-2xl">
         <div className="flex items-center justify-between border-b border-[var(--color-parlor-border)] px-5 py-3.5">
           <div className="flex items-center gap-2">
             <Scale className="h-4 w-4 text-[var(--color-brass)]" aria-hidden="true" />
@@ -155,7 +191,7 @@ export function LicensesModal({ open, onClose }: LicensesModalProps) {
           ))}
         </div>
 
-        <div className="lr-scroll space-y-4 overflow-y-auto px-5 py-4 text-xs leading-relaxed text-[var(--color-ivory-muted)]">
+        <div className="lr-scroll min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4 text-xs leading-relaxed text-[var(--color-ivory-muted)]">
           {tab === 'summary' && (
             <>
               <section className="rounded border border-[var(--color-parlor-border)] bg-[var(--color-parlor-bg)] p-3.5">
@@ -221,17 +257,60 @@ export function LicensesModal({ open, onClose }: LicensesModalProps) {
 
               <section className="rounded border border-[var(--color-parlor-border)] bg-[var(--color-parlor-bg)] p-3.5">
                 <h3 className="flex items-center gap-1.5 text-xs font-semibold text-[var(--color-ivory)]">
-                  <Lock className="h-4 w-4 text-[var(--color-brass-text)]" aria-hidden="true" />
-                  Maia-3 Neural Pack Status (Fail-Closed Manifest Gate)
+                  {maia3.enabled ? (
+                    <ShieldCheck className="h-4 w-4 text-[var(--color-emerald-accent)]" aria-hidden="true" />
+                  ) : (
+                    <Lock className="h-4 w-4 text-[var(--color-brass-text)]" aria-hidden="true" />
+                  )}
+                  Maia-3 (5M) Neural Pack ({maia3.upstreamLicense ?? 'AGPL-3.0'})
                 </h3>
                 <p className="mt-1">
-                  Target file: <code className="font-mono-tabular">{maia3.filename}</code> (
+                  Bundled file: <code className="font-mono-tabular">{maia3.filename}</code> (
                   {maia3.expectedBytes.toLocaleString()} bytes). Status:{' '}
                   <strong className="text-[var(--color-ivory)]">
-                    {maia3.enabled ? 'Verified and enabled' : 'Awaiting verified SHA-256 and license'}
+                    {maia3.enabled ? 'Verified & fail-closed ready' : 'Awaiting verified SHA-256 and license'}
                   </strong>
-                  . While locked, Maia-3 opponents fail closed to safeguard integrity.
+                  . Checksum is verified via SHA-256 before ONNX Runtime Web initializes a session.
                 </p>
+                {maia3.sha256 && (
+                  <p className="mt-1 break-all font-mono-tabular text-[10.5px] text-[var(--color-ivory-subtle)]">
+                    SHA-256: {maia3.sha256}
+                  </p>
+                )}
+                <div className="mt-2 flex flex-wrap gap-3 text-[11px]">
+                  <a
+                    href={MAIA3_SOURCE_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 text-[var(--color-brass-text)] underline underline-offset-2"
+                  >
+                    CSSLab/maia3 <ExternalLink className="h-3 w-3" />
+                  </a>
+                  <a
+                    href={MAIA3_ONNX_SOURCE_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 text-[var(--color-brass-text)] underline underline-offset-2"
+                  >
+                    cemoss17/maia3-onnx <ExternalLink className="h-3 w-3" />
+                  </a>
+                  <a
+                    href={MAIA3_JS_SOURCE_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 text-[var(--color-brass-text)] underline underline-offset-2"
+                  >
+                    maia3-js (MIT) <ExternalLink className="h-3 w-3" />
+                  </a>
+                  <a
+                    href={ORT_WEB_SOURCE_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 text-[var(--color-brass-text)] underline underline-offset-2"
+                  >
+                    onnxruntime-web (MIT) <ExternalLink className="h-3 w-3" />
+                  </a>
+                </div>
               </section>
             </>
           )}

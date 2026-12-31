@@ -235,14 +235,14 @@ export function TrainingScreen({
             Puzzles and Opening Trainer
           </h1>
           <p className="text-sm text-[var(--color-ivory-muted)]">
-            Train tactics with local Glicko-2 ratings or master your repertoire using SM-2 spaced repetition.
+            Practice tactics and build your opening repertoire right in your browser.
           </p>
         </div>
 
         <SlidingTabs<'puzzles' | 'openings'>
           tabs={[
             { id: 'puzzles', label: 'Rated Puzzles', icon: <Puzzle className="h-3.5 w-3.5" /> },
-            { id: 'openings', label: 'Openings (SM-2)', icon: <BookOpen className="h-3.5 w-3.5" /> },
+            { id: 'openings', label: 'Openings', icon: <BookOpen className="h-3.5 w-3.5" /> },
           ]}
           value={tab}
           onChange={setTab}
@@ -264,13 +264,13 @@ export function TrainingScreen({
           {/* Glicko-2 and Streak Metric Strip */}
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
             <div className="lr-bevel-card rounded-xl p-3.5">
-              <p className="text-xs text-[var(--color-ivory-subtle)]">Glicko-2 rating</p>
+              <p className="text-xs text-[var(--color-ivory-subtle)]">Puzzle rating</p>
               <p className="font-mono-tabular mt-1 text-xl font-bold text-[var(--color-ivory)]">
                 {Math.round(puzzleState.rating.rating)}
               </p>
             </div>
             <div className="lr-bevel-card rounded-xl p-3.5">
-              <p className="text-xs text-[var(--color-ivory-subtle)]">Deviation (RD)</p>
+              <p className="text-xs text-[var(--color-ivory-subtle)]">Rating certainty</p>
               <p className="font-mono-tabular mt-1 text-xl font-bold text-[var(--color-ivory)]">
                 ±{Math.round(puzzleState.rating.rd)}
               </p>
@@ -279,7 +279,7 @@ export function TrainingScreen({
               <p className="text-xs text-[var(--color-ivory-subtle)]">Daily streak</p>
               <p className="font-mono-tabular mt-1 inline-flex items-center gap-1.5 text-xl font-bold text-[var(--color-brass-text)]">
                 <Flame className="h-4 w-4" />
-                {activeStreak} d
+                {activeStreak} {activeStreak === 1 ? 'day' : 'days'}
               </p>
             </div>
             <div className="lr-bevel-card rounded-xl p-3.5">
@@ -339,7 +339,7 @@ export function TrainingScreen({
             </section>
           ) : (
             <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-12">
-              <div className="lg:col-span-7">
+              <div className="min-w-0 lg:col-span-7">
                 <div className="mx-auto max-w-[560px]">
                   <ChessBoard
                     fen={currentPuzzleFen}
@@ -352,7 +352,7 @@ export function TrainingScreen({
                 </div>
               </div>
 
-              <aside className="lr-bevel-card flex flex-col gap-3 rounded-xl p-4 lg:col-span-5">
+              <aside className="lr-bevel-card flex min-w-0 flex-col gap-3 rounded-xl p-4 lg:col-span-5">
                 <div className="flex items-center justify-between">
                   <span className="font-mono-tabular text-xs font-semibold text-[var(--color-ivory-subtle)]">
                     Puzzle {puzzleIndex + 1} / {puzzleState.puzzles.length}
@@ -379,7 +379,7 @@ export function TrainingScreen({
                 )}
                 {puzzleFeedback === 'solved' && (
                   <p className="text-xs font-semibold text-[var(--color-emerald-accent)]">
-                    Solved cleanly. Glicko-2 rating and daily streak updated.
+                    Solved cleanly. Rating and daily streak updated.
                   </p>
                 )}
 
@@ -420,10 +420,10 @@ export function TrainingScreen({
                 <Lock className="mt-0.5 h-5 w-5 shrink-0 text-[var(--color-brass-text)]" />
                 <div>
                   <h2 className="font-display text-lg font-bold text-[var(--color-ivory)]">
-                    No opening repertoire imported (SM-2 ready)
+                    No opening repertoire imported
                   </h2>
                   <p className="mt-1 text-xs leading-relaxed text-[var(--color-ivory-muted)]">
-                    Import your PGN repertoire or JSON opening lines below to practice moves and schedule reviews with SM-2 spaced repetition.
+                    Import your PGN repertoire or JSON opening lines below to practice moves with spaced repetition.
                   </p>
                 </div>
               </div>
@@ -462,7 +462,7 @@ export function TrainingScreen({
             </section>
           ) : (
             <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-12">
-              <div className="lg:col-span-7">
+              <div className="min-w-0 lg:col-span-7">
                 <div className="mx-auto max-w-[560px]">
                   <ChessBoard
                     fen={currentOpeningFen}
@@ -475,7 +475,7 @@ export function TrainingScreen({
                 </div>
               </div>
 
-              <aside className="lr-bevel-card flex flex-col gap-3 rounded-xl p-4 lg:col-span-5">
+              <aside className="lr-bevel-card flex min-w-0 flex-col gap-3 rounded-xl p-4 lg:col-span-5">
                 <div className="flex items-center justify-between">
                   <span className="font-mono-tabular text-xs font-bold text-[var(--color-brass-text)]">
                     {currentOpening.eco}
@@ -501,7 +501,7 @@ export function TrainingScreen({
                 {openingStatus === 'completed' && (
                   <div className="flex flex-col gap-2 border-t border-[var(--color-parlor-border)] pt-2.5">
                     <p className="text-xs font-semibold text-[var(--color-emerald-accent)]">
-                      Line completed. Rate your recall (SM-2):
+                      Line completed. Rate your recall:
                     </p>
                     <div className="grid grid-cols-3 gap-1.5">
                       <button

@@ -123,7 +123,7 @@ export function BoardEditorScreen({
       </div>
 
       <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-12">
-        <div className="flex flex-col gap-3 lg:col-span-7">
+        <div className="flex min-w-0 flex-col gap-3 lg:col-span-7">
           <div className="mx-auto w-full max-w-[560px]">
             <ChessBoard
               fen={fenText}
@@ -187,13 +187,13 @@ export function BoardEditorScreen({
         </div>
 
         {/* Brush Palette & Controls */}
-        <aside className="lr-bevel-card flex flex-col gap-4 rounded-xl p-4 lg:col-span-5">
+        <aside className="lr-bevel-card flex min-w-0 flex-col gap-4 rounded-xl p-4 lg:col-span-5">
           {/* Piece Palette with High-Contrast Wells */}
           <div className="flex flex-col gap-2">
             <p className="text-xs font-semibold text-[var(--color-ivory)]">Piece brushes</p>
 
             {/* White pieces well: subtle warm-toned contrasted well */}
-            <div className="flex flex-col gap-1 rounded-lg border border-[var(--color-parlor-border)] bg-[#2e2620] p-2">
+            <div className="flex flex-col gap-1.5 rounded-lg border border-white/10 bg-[#2b231d] p-2.5 shadow-inner">
               <span className="text-[10px] font-semibold text-[#f5eee2]">White pieces</span>
               <div className="grid grid-cols-6 gap-1.5">
                 {PIECE_TYPES.map((type) => {
@@ -218,7 +218,7 @@ export function BoardEditorScreen({
             </div>
 
             {/* Black pieces well: subtle light-ivory contrasted well */}
-            <div className="flex flex-col gap-1 rounded-lg border border-[var(--color-parlor-border)] bg-[#cfc2ae] p-2">
+            <div className="flex flex-col gap-1.5 rounded-lg border border-black/15 bg-[#d6c9b5] p-2.5 shadow-inner">
               <span className="text-[10px] font-semibold text-[#241e1a]">Black pieces</span>
               <div className="grid grid-cols-6 gap-1.5">
                 {PIECE_TYPES.map((type) => {
@@ -282,7 +282,7 @@ export function BoardEditorScreen({
           </div>
 
           {/* Turn & Castling Rights */}
-          <div className="grid grid-cols-2 gap-3 border-t border-[var(--color-parlor-border)] pt-3">
+          <div className="grid grid-cols-1 gap-3 border-t border-[var(--color-parlor-border)] pt-3 sm:grid-cols-2">
             <div className="flex flex-col gap-1.5">
               <span className="text-xs font-medium text-[var(--color-ivory-muted)]">Side to move</span>
               <div className="grid grid-cols-2 gap-1.5">

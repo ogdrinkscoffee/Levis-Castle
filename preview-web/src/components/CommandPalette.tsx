@@ -82,7 +82,7 @@ export function CommandPalette({ open, actions, onClose }: CommandPaletteProps) 
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="flex max-h-[calc(var(--vvh,100svh)-36px)] w-full max-w-[540px] flex-col overflow-hidden rounded-md border border-[var(--color-parlor-border-strong)] bg-[var(--color-parlor-modal)] shadow-2xl">
+      <div className="flex max-h-[85dvh] w-full max-w-[540px] flex-col overflow-hidden rounded-md border border-[var(--color-parlor-border-strong)] bg-[var(--color-parlor-modal)] shadow-2xl">
         <div className="flex items-center gap-2.5 border-b border-[var(--color-parlor-border)] px-3.5 py-3">
           <Search className="h-4 w-4 shrink-0 text-[var(--color-ivory-subtle)]" aria-hidden="true" />
           <input

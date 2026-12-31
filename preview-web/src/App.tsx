@@ -1,12 +1,12 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { DEFAULT_POSITION } from 'chess.js';
 import {
   BarChart3,
+  ChevronDown,
   Command,
   Grid,
   History,
   Home,
-  Menu,
   Moon,
   MoreHorizontal,
   Play,
@@ -37,6 +37,7 @@ import {
   type GameReviewSummary,
   type PersistedWorkspace,
 } from './core/storage';
+import { sharedMaia3 } from './engine/maia3WorkerClient';
 import { sharedStockfish, type EngineStatusSnapshot } from './engine/stockfishWorkerClient';
 import { BoardEditorScreen } from './screens/BoardEditorScreen';
 import { HistoryScreen } from './screens/HistoryScreen';
@@ -64,6 +65,8 @@ const PRIMARY_NAV_ITEMS: readonly NavItem[] = [
   { id: 'settings', label: 'Settings', icon: Settings },
 ];
 
+const MORE_DESKTOP_IDS: readonly NavRoute[] = ['history', 'stats', 'settings'];
+
 const MOBILE_BOTTOM_TABS: readonly { id: NavRoute | 'tools'; label: string; icon: typeof Home }[] = [
   { id: 'home', label: 'Home', icon: Home },
   { id: 'play', label: 'Play', icon: Play },
@@ -81,6 +84,8 @@ export default function App() {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [licensesOpen, setLicensesOpen] = useState(false);
   const [mobileToolsOpen, setMobileToolsOpen] = useState(false);
+  const [moreMenuOpen, setMoreMenuOpen] = useState(false);
+  const moreMenuRef = useRef<HTMLDivElement | null>(null);
   const [selectedReviewGameId, setSelectedReviewGameId] = useState<string | null>(null);
   const [customAnalyzeFen, setCustomAnalyzeFen] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
@@ -129,6 +134,7 @@ export default function App() {
     return () => {
       active = false;
       unsub();
+      sharedMaia3.dispose();
     };
   }, []);
 
@@ -189,6 +195,32 @@ export default function App() {
     workspace.settings.animationSpeed,
   ]);
 
+  // Defensive cleanup: ensure body scroll is never left locked
+  useEffect(() => {
+    if (!paletteOpen && !licensesOpen && !mobileToolsOpen) {
+      document.body.style.overflow = '';
+    }
+  }, [paletteOpen, licensesOpen, mobileToolsOpen]);
+
+  // Close desktop "More" menu on outside click or Escape
+  useEffect(() => {
+    if (!moreMenuOpen) return;
+    const onPointer = (e: MouseEvent) => {
+      if (moreMenuRef.current && !moreMenuRef.current.contains(e.target as Node)) {
+        setMoreMenuOpen(false);
+      }
+    };
+    const onEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMoreMenuOpen(false);
+    };
+    document.addEventListener('mousedown', onPointer);
+    document.addEventListener('keydown', onEsc);
+    return () => {
+      document.removeEventListener('mousedown', onPointer);
+      document.removeEventListener('keydown', onEsc);
+    };
+  }, [moreMenuOpen]);
+
   // Keyboard shortcut Ctrl+K / Cmd+K
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -215,7 +247,7 @@ export default function App() {
         mode: cfg.mode,
         playerColor: resolvedColor,
         opponentLabel: cfg.opponentLabel,
-        engine: cfg.mode === 'pass_and_play' ? 'local_2p' : 'stockfish19',
+        engine: cfg.mode === 'pass_and_play' ? 'local_2p' : cfg.mode,
         strength: cfg.strength,
         timeControl: cfg.timeControl,
         whiteMs: cfg.timeControl.baseMs,
@@ -395,23 +427,23 @@ export default function App() {
   };
 
   return (
-    <div className="flex min-h-screen flex-col parlor-canvas">
-      {/* Removable AI Studio Browser Preview banner */}
+    <div className="flex min-h-dvh flex-col overflow-x-clip parlor-canvas">
+      {/* Removable AI Studio Browser Preview banner (normal flow, shrink-0) */}
       {!zenMode && !workspace.settings.previewBannerDismissed && (
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--color-parlor-border)] bg-[var(--color-parlor-shell)] px-4 py-2 text-xs">
-          <div className="flex flex-wrap items-center gap-2 text-[var(--color-ivory-muted)]">
+        <div className="shrink-0 flex items-start justify-between gap-2 border-b border-[var(--color-parlor-border)] bg-[var(--color-parlor-shell)] px-4 py-2 text-xs sm:items-center">
+          <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-[var(--color-ivory-muted)]">
             <span className="font-semibold text-[var(--color-brass-text)]">
               AI Studio Browser Preview
             </span>
             <span>
-              Matches and settings persist in local browser storage.
+              Matches and settings stay saved privately in your browser.
             </span>
             <button
               type="button"
               onClick={() => setLicensesOpen(true)}
               className="font-medium text-[var(--color-ivory)] underline hover:text-[var(--color-brass)]"
             >
-              AGPL-3.0-or-later and Stockfish GPL-3.0 notices
+              Open-source notices
             </button>
           </div>
           <button
@@ -423,78 +455,127 @@ export default function App() {
                 settings: { ...prev.settings, previewBannerDismissed: true },
               }))
             }
-            className="flex h-7 w-7 items-center justify-center rounded text-[var(--color-ivory-muted)] hover:text-[var(--color-ivory)]"
+            className="flex h-7 w-7 shrink-0 items-center justify-center rounded text-[var(--color-ivory-muted)] hover:text-[var(--color-ivory)]"
           >
             <X className="h-3.5 w-3.5" />
           </button>
         </div>
       )}
 
-      {/* Top Utility Header (Desktop and Mobile) */}
+      {/* Single-Row Top Header (Desktop and Mobile <= 52px on mobile) */}
       {!zenMode && (
-        <header className="sticky top-0 z-30 border-b border-[var(--color-parlor-border)] bg-[var(--color-parlor-shell)]/95 backdrop-blur-sm">
-          <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-2.5">
-            {/* Logo & Brand Mark */}
+        <header className="sticky top-0 z-30 shrink-0 border-b border-[var(--color-parlor-border)] bg-[var(--color-parlor-shell)]/95 backdrop-blur-sm">
+          <div className="mx-auto flex h-[52px] max-w-7xl items-center justify-between gap-3 px-4 sm:px-6 md:h-[58px] lg:px-8">
+            {/* Logo & Brand Mark (clean single-line, zero engine jargon underneath) */}
             <button
               type="button"
               onClick={() => setRoute('home')}
-              className="flex items-center gap-2.5 text-left"
+              className="flex shrink-0 items-center gap-2.5 text-left whitespace-nowrap"
             >
-              <CastleEmblem className="h-8 w-8 text-[var(--color-brass-text)]" />
-              <div>
-                <span className="block font-display text-lg font-bold tracking-tight text-[var(--color-ivory)] leading-none">
-                  Levi&apos;s Castle
-                </span>
-                <span className="font-mono-tabular text-[11px] text-[var(--color-ivory-subtle)]">
-                  Stockfish 19: {engineSnapshot.status}
-                </span>
-              </div>
+              <CastleEmblem className="h-7 w-7 shrink-0 text-[var(--color-brass-text)] sm:h-8 sm:w-8" />
+              <span className="font-display text-base font-bold leading-none tracking-tight text-[var(--color-ivory)] sm:text-lg">
+                Levi&apos;s Castle
+              </span>
             </button>
 
-            {/* Desktop Navigation Links */}
-            <nav aria-label="Main navigation" className="hidden items-center gap-1 md:flex">
+            {/* Desktop Navigation Links: all 8 at >= 1100px (xl/lg+), 5 + More at 768px-1099px */}
+            <nav aria-label="Main navigation" className="hidden min-w-0 items-center gap-1 md:flex">
               {PRIMARY_NAV_ITEMS.map((item) => {
                 const Icon = item.icon;
                 const active = route === item.id;
+                const isOverflowItem = MORE_DESKTOP_IDS.includes(item.id);
                 return (
                   <button
                     key={item.id}
                     type="button"
                     aria-current={active ? 'page' : undefined}
-                    onClick={() => setRoute(item.id)}
-                    className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-lg px-3 text-xs font-semibold transition-colors ${
+                    onClick={() => {
+                      setMoreMenuOpen(false);
+                      setRoute(item.id);
+                    }}
+                    className={`lr-press min-h-[36px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 text-xs font-semibold transition-colors xl:px-3 ${
+                      isOverflowItem ? 'hidden xl:inline-flex' : 'inline-flex'
+                    } ${
                       active
                         ? 'bg-[var(--color-brass)] text-[var(--color-brass-ink)]'
                         : 'text-[var(--color-ivory-muted)] hover:bg-[var(--color-parlor-elevated)] hover:text-[var(--color-ivory)]'
                     }`}
                   >
-                    <Icon className="h-3.5 w-3.5" />
+                    <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                     <span>{item.label}</span>
                   </button>
                 );
               })}
+
+              {/* Compact "More" menu for 768px–1279px so zero nav items wrap or overflow */}
+              <div ref={moreMenuRef} className="relative xl:hidden">
+                <button
+                  type="button"
+                  aria-expanded={moreMenuOpen}
+                  aria-haspopup="menu"
+                  onClick={() => setMoreMenuOpen((open) => !open)}
+                  className={`lr-press inline-flex min-h-[36px] shrink-0 items-center gap-1 whitespace-nowrap rounded-lg px-2.5 text-xs font-semibold transition-colors ${
+                    MORE_DESKTOP_IDS.includes(route)
+                      ? 'bg-[var(--color-brass)] text-[var(--color-brass-ink)]'
+                      : 'text-[var(--color-ivory-muted)] hover:bg-[var(--color-parlor-elevated)] hover:text-[var(--color-ivory)]'
+                  }`}
+                >
+                  <span>More</span>
+                  <ChevronDown className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                </button>
+                {moreMenuOpen && (
+                  <div
+                    role="menu"
+                    className="absolute right-0 top-full z-40 mt-2 w-44 rounded-xl border border-[var(--color-parlor-border-strong)] bg-[var(--color-parlor-modal)] p-1.5 shadow-2xl"
+                  >
+                    {PRIMARY_NAV_ITEMS.filter((it) => MORE_DESKTOP_IDS.includes(it.id)).map((item) => {
+                      const Icon = item.icon;
+                      const active = route === item.id;
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            setMoreMenuOpen(false);
+                            setRoute(item.id);
+                          }}
+                          className={`flex min-h-[38px] w-full items-center gap-2 rounded-lg px-3 text-left text-xs font-semibold transition-colors ${
+                            active
+                              ? 'bg-[var(--color-brass)] text-[var(--color-brass-ink)]'
+                              : 'text-[var(--color-ivory-muted)] hover:bg-[var(--color-parlor-elevated)] hover:text-[var(--color-ivory)]'
+                          }`}
+                        >
+                          <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                          <span>{item.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
             </nav>
 
             {/* Utility actions: Command Palette, Theme, Licenses */}
-            <div className="flex items-center gap-1.5">
+            <div className="flex shrink-0 items-center gap-1.5">
               <button
                 type="button"
                 aria-label="Open command palette"
                 onClick={() => setPaletteOpen(true)}
-                className="lr-press inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-[var(--color-parlor-border-strong)] bg-[var(--color-parlor-surface)] px-2.5 font-mono-tabular text-xs text-[var(--color-ivory)] hover:border-[var(--color-brass)]"
+                className="lr-press inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-[var(--color-parlor-border-strong)] bg-[var(--color-parlor-surface)] px-2.5 font-mono-tabular text-xs text-[var(--color-ivory)] hover:border-[var(--color-brass)]"
               >
-                <Command className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">Ctrl+K</span>
+                <Command className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span className="hidden lg:inline">Ctrl+K</span>
               </button>
 
               <button
                 type="button"
                 aria-label="View legal notices and licenses"
                 onClick={() => setLicensesOpen(true)}
-                className="lr-press flex h-[38px] w-[38px] items-center justify-center rounded-lg border border-[var(--color-parlor-border-strong)] bg-[var(--color-parlor-surface)] text-[var(--color-ivory)] hover:border-[var(--color-brass)]"
+                className="lr-press flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[var(--color-parlor-border-strong)] bg-[var(--color-parlor-surface)] text-[var(--color-ivory)] hover:border-[var(--color-brass)]"
                 title="Licenses and Legal Notices"
               >
-                <Scale className="h-4 w-4" />
+                <Scale className="h-4 w-4 shrink-0" aria-hidden="true" />
               </button>
 
               <button
@@ -509,12 +590,12 @@ export default function App() {
                     },
                   }))
                 }
-                className="lr-press flex h-[38px] w-[38px] items-center justify-center rounded-lg border border-[var(--color-parlor-border-strong)] bg-[var(--color-parlor-surface)] text-[var(--color-ivory)] hover:border-[var(--color-brass)]"
+                className="lr-press flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[var(--color-parlor-border-strong)] bg-[var(--color-parlor-surface)] text-[var(--color-ivory)] hover:border-[var(--color-brass)]"
               >
                 {workspace.settings.theme === 'dark' ? (
-                  <Sun className="h-4 w-4" />
+                  <Sun className="h-4 w-4 shrink-0" aria-hidden="true" />
                 ) : (
-                  <Moon className="h-4 w-4" />
+                  <Moon className="h-4 w-4 shrink-0" aria-hidden="true" />
                 )}
               </button>
             </div>
@@ -522,8 +603,8 @@ export default function App() {
         </header>
       )}
 
-      {/* Main Content Viewport */}
-      <main className="mx-auto flex-1 w-full max-w-6xl px-4 py-5">
+      {/* Main Content Viewport (natural document scrolling, generous breathing room) */}
+      <main className="mx-auto w-full min-w-0 max-w-7xl flex-1 px-4 py-6 pb-20 sm:px-6 md:pb-16 lg:px-8">
         {route === 'home' && (
           <HomeScreen
             workspace={workspace}
@@ -536,6 +617,11 @@ export default function App() {
             onStartMatch={(cfg) => startNewGame(cfg)}
             onResumeActive={() => setRoute('play')}
             onNavigate={setRoute}
+            onAnalyzeFen={(fen) => {
+              setCustomAnalyzeFen(fen);
+              setRoute('review');
+            }}
+            onOpenLicenses={() => setLicensesOpen(true)}
           />
         )}
 

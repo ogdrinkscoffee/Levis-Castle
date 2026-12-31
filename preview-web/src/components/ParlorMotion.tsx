@@ -89,13 +89,13 @@ export function SlidingTabs<T extends string>({
     <div
       ref={containerRef}
       role="tablist"
-      className={`relative grid rounded-lg border border-[var(--color-parlor-border)] bg-[var(--color-parlor-shell)] p-1 ${className}`}
+      className={`lr-recessed-well relative grid rounded-xl p-1 ${className}`}
       style={{ gridTemplateColumns: `repeat(${tabs.length}, minmax(0, 1fr))` }}
     >
       {pill.width > 0 && (
         <span
           aria-hidden="true"
-          className="pointer-events-none absolute bottom-1 top-1 rounded-md border border-[var(--color-parlor-border-strong)] bg-[var(--color-parlor-elevated)] shadow-sm transition-transform duration-200 ease-out"
+          className="lr-tab-pill pointer-events-none absolute bottom-1 top-1 rounded-lg transition-transform duration-200 ease-out"
           style={{
             width: `${pill.width}px`,
             transform: `translate3d(${pill.left}px, 0, 0)`,
@@ -133,16 +133,23 @@ export function SlidingTabs<T extends string>({
 export function CountUpNumber({
   value,
   suffix = '',
+  unit = '',
+  unitClassName = 'text-xs font-medium text-[var(--color-ivory-subtle)] ml-1.5',
+  animateFromZero = false,
   className = '',
   decimals = 0,
 }: {
   value: number;
   suffix?: string;
+  unit?: string;
+  unitClassName?: string;
+  animateFromZero?: boolean;
   className?: string;
   decimals?: number;
 }) {
-  const [display, setDisplay] = useState(value);
-  const prevRef = useRef(value);
+  const initial = animateFromZero && value > 0 ? Math.max(0, Math.round(value * 0.72)) : value;
+  const [display, setDisplay] = useState(initial);
+  const prevRef = useRef(initial);
 
   useEffect(() => {
     const startVal = prevRef.current;
@@ -160,7 +167,7 @@ export function CountUpNumber({
     }
 
     let rafId = 0;
-    const duration = 360;
+    const duration = animateFromZero ? 520 : 340;
     const startTime = performance.now();
 
     const tick = (now: number) => {
@@ -174,13 +181,16 @@ export function CountUpNumber({
 
     rafId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(rafId);
-  }, [value]);
+  }, [value, animateFromZero]);
 
   const formatted = decimals > 0 ? display.toFixed(decimals) : Math.round(display).toString();
   return (
-    <span className={`font-mono-tabular ${className}`}>
-      {formatted}
-      {suffix}
+    <span className={`inline-flex items-baseline font-mono-tabular ${className}`}>
+      <span>
+        {formatted}
+        {suffix}
+      </span>
+      {unit ? <span className={`font-sans ${unitClassName}`}>{unit}</span> : null}
     </span>
   );
 }

@@ -131,16 +131,49 @@ html.dark {
 }
 
 @layer base {
-  html,
+  html {
+    min-height: 100%;
+    overflow-x: clip;
+    overflow-y: auto;
+    scrollbar-color: var(--lr-scroll-thumb) transparent;
+    scrollbar-width: thin;
+  }
+
   body {
+    min-height: 100%;
     background-color: var(--color-parlor-bg);
     color: var(--color-ivory);
     font-family: var(--font-sans);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     -webkit-tap-highlight-color: transparent;
-    overscroll-behavior: contain;
-    overflow-x: hidden;
+    overflow-x: clip;
+    overflow-y: visible;
+  }
+
+  #root {
+    min-height: 100dvh;
+  }
+
+  /* Subtle themed document scrollbar so scrollability is clear in Dark & Light modes */
+  html::-webkit-scrollbar,
+  body::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+  html::-webkit-scrollbar-track,
+  body::-webkit-scrollbar-track {
+    background: var(--color-parlor-shell);
+  }
+  html::-webkit-scrollbar-thumb,
+  body::-webkit-scrollbar-thumb {
+    background-color: var(--lr-scroll-thumb);
+    border: 2px solid var(--color-parlor-shell);
+    border-radius: 9999px;
+  }
+  html::-webkit-scrollbar-thumb:hover,
+  body::-webkit-scrollbar-thumb:hover {
+    background-color: var(--lr-scroll-thumb-hover);
   }
 
   button,
@@ -164,11 +197,11 @@ html.dark {
 
 @layer utilities {
   .min-h-svh {
-    min-height: var(--lr-full-vh);
+    min-height: 100svh;
   }
 
   .h-svh {
-    height: var(--lr-full-vh);
+    height: 100svh;
   }
 }
 
@@ -304,24 +337,6 @@ html.dark {
 
 .lr-press:active:not(:disabled) {
   transform: scale(0.985);
-}
-
-.lr-board-lamp {
-  position: relative;
-}
-
-.lr-board-lamp::before {
-  content: "";
-  position: absolute;
-  inset: -12%;
-  z-index: 0;
-  pointer-events: none;
-  border-radius: 9999px;
-  background: radial-gradient(
-    circle at 50% 45%,
-    var(--color-brass-dim) 0%,
-    transparent 70%
-  );
 }
 
 .lr-board-frame {
@@ -487,7 +502,6 @@ html.dark {
   }
   .lr-border-beam::after,
   .lr-spotlight-card::before,
-  .lr-board-lamp::before,
   .lr-board-vignette::after {
     display: none !important;
   }
@@ -531,6 +545,712 @@ html.dark {
 }
 .lr-scroll::-webkit-scrollbar-thumb:hover {
   background: var(--lr-scroll-thumb-hover);
+}
+
+/* ============================================================================
+ * 3D PARLOR HARDWARE CHASSIS, KEYCAPS, GAUGE & ASTROLABE (BOARD EXCLUDED!)
+ * Strictly zero 3D transforms / perspective on chessboard, squares, or pieces.
+ * ========================================================================== */
+
+:root {
+  --lr-chassis-bg: linear-gradient(160deg, #fdfaf5 0%, #f5ede2 52%, #ebe0d0 100%);
+  --lr-chassis-border: rgba(84, 62, 42, 0.22);
+  --lr-chassis-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.92),
+    inset 0 -2px 0 rgba(84, 62, 42, 0.14),
+    0 2px 4px rgba(54, 38, 24, 0.08),
+    0 12px 28px rgba(54, 38, 24, 0.12);
+  --lr-chassis-shadow-hover:
+    inset 0 1px 0 rgba(255, 255, 255, 0.96),
+    inset 0 -2px 0 rgba(124, 83, 18, 0.20),
+    0 4px 10px rgba(54, 38, 24, 0.11),
+    0 20px 38px rgba(54, 38, 24, 0.16);
+  --lr-well-bg: linear-gradient(180deg, rgba(66, 48, 32, 0.12) 0%, rgba(66, 48, 32, 0.05) 100%);
+  --lr-well-shadow: inset 0 2px 5px rgba(54, 38, 24, 0.16), inset 0 -1px 0 rgba(255, 255, 255, 0.72);
+  --lr-keycap-primary-bg: linear-gradient(180deg, #c69135 0%, #a2701f 55%, #845714 100%);
+  --lr-keycap-primary-lip: #5d3d0c;
+  --lr-keycap-primary-ink: #fffaf0;
+  --lr-keycap-sec-bg: linear-gradient(180deg, #fffdf9 0%, #f1e7d9 100%);
+  --lr-keycap-sec-lip: rgba(84, 62, 42, 0.26);
+  --lr-keycap-sec-border: rgba(84, 62, 42, 0.24);
+  --lr-keycap-active-bg: linear-gradient(180deg, rgba(154, 107, 33, 0.20) 0%, rgba(154, 107, 33, 0.11) 100%);
+  --lr-medallion-bg: linear-gradient(145deg, #fffaf2 0%, #e7d8c2 100%);
+  --lr-medallion-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.9),
+    inset 0 -2px 3px rgba(84, 62, 42, 0.20),
+    0 3px 8px rgba(54, 38, 24, 0.14);
+  --lr-spot-glare: rgba(182, 130, 46, 0.16);
+  --lr-astro-halo: rgba(154, 107, 33, 0.20);
+  --lr-astro-face: radial-gradient(circle at 38% 30%, #fffaf2 0%, #eadcc8 58%, #ccb594 100%);
+  --lr-astro-ring-border: rgba(132, 87, 20, 0.68);
+  --lr-astro-ring-glow: rgba(154, 107, 33, 0.16);
+  --lr-tab-pill-bg: linear-gradient(180deg, #fffdf9 0%, #efe4d5 100%);
+  --lr-tab-pill-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.92), 0 2px 5px rgba(54, 38, 24, 0.16);
+  --lr-hero-pill-bg: linear-gradient(180deg, rgba(255, 252, 246, 0.92) 0%, rgba(240, 229, 212, 0.85) 100%);
+  --lr-slider-track-bg: rgba(54, 38, 24, 0.18);
+}
+
+html.dark {
+  --lr-chassis-bg: linear-gradient(160deg, #2b241f 0%, #221c18 52%, #191512 100%);
+  --lr-chassis-border: rgba(244, 232, 211, 0.14);
+  --lr-chassis-shadow:
+    inset 0 1px 0 rgba(255, 235, 205, 0.11),
+    inset 0 -2px 0 rgba(0, 0, 0, 0.52),
+    0 2px 5px rgba(0, 0, 0, 0.36),
+    0 14px 32px rgba(0, 0, 0, 0.44);
+  --lr-chassis-shadow-hover:
+    inset 0 1px 0 rgba(255, 235, 205, 0.16),
+    inset 0 -2px 0 rgba(0, 0, 0, 0.58),
+    0 6px 14px rgba(0, 0, 0, 0.42),
+    0 22px 42px rgba(0, 0, 0, 0.54);
+  --lr-well-bg: linear-gradient(180deg, rgba(0, 0, 0, 0.44) 0%, rgba(0, 0, 0, 0.24) 100%);
+  --lr-well-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.60), inset 0 -1px 0 rgba(255, 238, 210, 0.08);
+  --lr-keycap-primary-bg: linear-gradient(180deg, #e8c170 0%, #cfa048 48%, #b6822e 100%);
+  --lr-keycap-primary-lip: #704b15;
+  --lr-keycap-primary-ink: #16110c;
+  --lr-keycap-sec-bg: linear-gradient(180deg, #332c26 0%, #241e1a 100%);
+  --lr-keycap-sec-lip: rgba(0, 0, 0, 0.58);
+  --lr-keycap-sec-border: rgba(244, 232, 211, 0.20);
+  --lr-keycap-active-bg: linear-gradient(180deg, rgba(216, 173, 93, 0.26) 0%, rgba(182, 130, 46, 0.15) 100%);
+  --lr-medallion-bg: linear-gradient(145deg, #3b3127 0%, #221c17 100%);
+  --lr-medallion-shadow:
+    inset 0 1px 1px rgba(255, 235, 205, 0.18),
+    inset 0 -2px 3px rgba(0, 0, 0, 0.58),
+    0 4px 10px rgba(0, 0, 0, 0.42);
+  --lr-spot-glare: rgba(232, 193, 112, 0.15);
+  --lr-astro-halo: rgba(200, 155, 75, 0.24);
+  --lr-astro-face: radial-gradient(circle at 35% 28%, #3a3026 0%, #221c17 55%, #120e0b 100%);
+  --lr-astro-ring-border: rgba(232, 193, 112, 0.62);
+  --lr-astro-ring-glow: rgba(216, 173, 93, 0.18);
+  --lr-tab-pill-bg: linear-gradient(180deg, #3a3129 0%, #29221d 100%);
+  --lr-tab-pill-shadow: inset 0 1px 0 rgba(255, 235, 205, 0.14), 0 2px 6px rgba(0, 0, 0, 0.45);
+  --lr-hero-pill-bg: linear-gradient(180deg, rgba(46, 38, 31, 0.92) 0%, rgba(28, 23, 19, 0.88) 100%);
+  --lr-slider-track-bg: rgba(0, 0, 0, 0.52);
+}
+
+.lr-chassis-3d {
+  background: var(--lr-chassis-bg);
+  border: 1px solid var(--lr-chassis-border);
+  box-shadow: var(--lr-chassis-shadow);
+}
+
+.lr-tilt-card {
+  --tilt-rx: 0deg;
+  --tilt-ry: 0deg;
+  transform: perspective(950px) rotateX(var(--tilt-rx)) rotateY(var(--tilt-ry));
+  transition: transform 180ms var(--lr-ease-out), box-shadow 200ms var(--lr-ease-out), border-color 180ms var(--lr-ease-out);
+  will-change: transform;
+}
+
+.lr-tilt-card:hover {
+  box-shadow: var(--lr-chassis-shadow-hover);
+  border-color: color-mix(in srgb, var(--color-brass) 45%, var(--lr-chassis-border));
+}
+
+.lr-spotlight-3d {
+  position: relative;
+  overflow: hidden;
+  --spot-x: 50%;
+  --spot-y: 0%;
+}
+
+.lr-spotlight-3d::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border-radius: inherit;
+  opacity: 0;
+  background: radial-gradient(
+    260px circle at var(--spot-x) var(--spot-y),
+    var(--lr-spot-glare),
+    transparent 70%
+  );
+  transition: opacity 220ms var(--lr-ease-out);
+  z-index: 0;
+}
+
+.lr-spotlight-3d:hover::before,
+.lr-spotlight-3d:focus-visible::before {
+  opacity: 1;
+}
+
+.lr-recessed-well {
+  background: var(--lr-well-bg);
+  border: 1px solid var(--color-parlor-border);
+  box-shadow: var(--lr-well-shadow);
+}
+
+.lr-tab-pill {
+  background: var(--lr-tab-pill-bg);
+  border: 1px solid var(--color-parlor-border-strong);
+  box-shadow: var(--lr-tab-pill-shadow);
+}
+
+.lr-medallion-3d {
+  background: var(--lr-medallion-bg);
+  border: 1px solid color-mix(in srgb, var(--color-brass) 34%, var(--color-parlor-border));
+  box-shadow: var(--lr-medallion-shadow);
+  color: var(--color-brass-text);
+  transition: transform 180ms var(--lr-ease-out), border-color 180ms var(--lr-ease-out);
+}
+
+.group:hover .lr-medallion-3d {
+  transform: translateY(-1px) scale(1.05);
+  border-color: color-mix(in srgb, var(--color-brass) 65%, transparent);
+}
+
+.lr-hero-eyebrow {
+  background: var(--lr-hero-pill-bg);
+  border: 1px solid color-mix(in srgb, var(--color-brass) 35%, var(--color-parlor-border));
+  box-shadow: inset 0 1px 0 rgba(255, 240, 215, 0.12), 0 4px 14px rgba(0, 0, 0, 0.18);
+}
+
+/* 3D Extruded Hardware Keycaps */
+.lr-keycap-primary {
+  position: relative;
+  overflow: hidden;
+  background: var(--lr-keycap-primary-bg);
+  color: var(--lr-keycap-primary-ink);
+  border: 1px solid color-mix(in srgb, #f5dba0 45%, transparent);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 246, 224, 0.55),
+    0 4px 0 var(--lr-keycap-primary-lip),
+    0 10px 24px rgba(0, 0, 0, 0.40);
+  transition: transform 110ms var(--lr-ease-out), box-shadow 110ms var(--lr-ease-out), filter 150ms ease;
+}
+
+.lr-keycap-primary::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 48%;
+  pointer-events: none;
+  background: linear-gradient(90deg, transparent, rgba(255, 248, 224, 0.36), transparent);
+  transform: translateX(-140%) skewX(-20deg);
+  animation: lr-beam-sweep 5.6s ease-in-out infinite;
+}
+
+.lr-keycap-primary:hover:not(:disabled) {
+  filter: brightness(1.06);
+  transform: translateY(-1px);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 246, 224, 0.65),
+    0 5px 0 var(--lr-keycap-primary-lip),
+    0 14px 28px rgba(0, 0, 0, 0.44);
+}
+
+.lr-keycap-primary:active:not(:disabled) {
+  transform: translateY(3px);
+  box-shadow:
+    inset 0 1px 2px rgba(0, 0, 0, 0.25),
+    0 1px 0 var(--lr-keycap-primary-lip),
+    0 4px 10px rgba(0, 0, 0, 0.32);
+}
+
+.lr-keycap-primary:disabled {
+  box-shadow: none;
+}
+
+.lr-keycap-primary:disabled::after {
+  display: none;
+}
+
+.lr-keycap-secondary {
+  background: var(--lr-keycap-sec-bg);
+  color: var(--color-ivory);
+  border: 1px solid var(--lr-keycap-sec-border);
+  box-shadow:
+    inset 0 1px 0 var(--color-parlor-highlight),
+    0 3px 0 var(--lr-keycap-sec-lip),
+    0 6px 14px rgba(0, 0, 0, 0.22);
+  transition: transform 110ms var(--lr-ease-out), box-shadow 110ms var(--lr-ease-out), border-color 140ms ease;
+}
+
+.lr-keycap-secondary:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--color-brass) 58%, var(--lr-keycap-sec-border));
+  transform: translateY(-1px);
+  box-shadow:
+    inset 0 1px 0 var(--color-parlor-highlight),
+    0 4px 0 var(--lr-keycap-sec-lip),
+    0 8px 18px rgba(0, 0, 0, 0.26);
+}
+
+.lr-keycap-secondary:active:not(:disabled) {
+  transform: translateY(2px);
+  box-shadow:
+    inset 0 1px 2px rgba(0, 0, 0, 0.24),
+    0 1px 0 var(--lr-keycap-sec-lip);
+}
+
+.lr-keycap-chip {
+  background: var(--lr-keycap-sec-bg);
+  color: var(--color-ivory-muted);
+  border: 1px solid var(--lr-keycap-sec-border);
+  box-shadow:
+    inset 0 1px 0 var(--color-parlor-highlight),
+    0 2px 0 var(--lr-keycap-sec-lip);
+  transition: transform 100ms var(--lr-ease-out), box-shadow 100ms var(--lr-ease-out), border-color 140ms ease, color 140ms ease, background 140ms ease;
+}
+
+.lr-keycap-chip:hover:not(:disabled) {
+  color: var(--color-ivory);
+  border-color: color-mix(in srgb, var(--color-brass) 50%, var(--lr-keycap-sec-border));
+}
+
+.lr-keycap-chip:active:not(:disabled) {
+  transform: translateY(1.5px);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.22);
+}
+
+.lr-keycap-chip[data-active="true"] {
+  background: var(--lr-keycap-active-bg);
+  color: var(--color-ivory);
+  border-color: var(--color-brass);
+  box-shadow:
+    inset 0 1px 2px rgba(0, 0, 0, 0.22),
+    inset 0 -1px 0 rgba(232, 193, 112, 0.25),
+    0 0 0 1px color-mix(in srgb, var(--color-brass) 35%, transparent);
+}
+
+.lr-keycap-chip[data-solid="true"] {
+  background: var(--lr-keycap-primary-bg);
+  color: var(--lr-keycap-primary-ink);
+  border-color: color-mix(in srgb, #f5dba0 45%, transparent);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 246, 224, 0.5),
+    0 2px 0 var(--lr-keycap-primary-lip);
+}
+
+/* Machined 3D Elo Slider Upgrade */
+.lr-slider::-webkit-slider-runnable-track {
+  height: 10px;
+  border-radius: 999px;
+  background:
+    linear-gradient(
+      to right,
+      #e8c170 0%,
+      #c89b4b var(--slider-pct, 50%),
+      var(--lr-slider-track-bg) var(--slider-pct, 50%),
+      var(--lr-slider-track-bg) 100%
+    );
+  box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.45), 0 1px 0 rgba(255, 238, 210, 0.08);
+}
+
+.lr-slider::-webkit-slider-thumb {
+  margin-top: -8px;
+  height: 26px;
+  width: 26px;
+  border-radius: 999px;
+  border: 2px solid var(--lr-slider-thumb-ring);
+  background: radial-gradient(circle at 32% 28%, #f7e2aa 0%, #d4a44d 52%, #8e611c 100%);
+  box-shadow:
+    inset 0 1px 2px rgba(255, 250, 230, 0.72),
+    0 3px 8px rgba(0, 0, 0, 0.48),
+    0 0 0 2px color-mix(in srgb, var(--color-brass) 35%, transparent);
+  transition: transform 140ms var(--lr-ease-out), box-shadow 140ms var(--lr-ease-out);
+}
+
+.lr-slider:hover::-webkit-slider-thumb {
+  transform: scale(1.08);
+  box-shadow:
+    inset 0 1px 2px rgba(255, 250, 230, 0.8),
+    0 4px 12px rgba(0, 0, 0, 0.55),
+    0 0 0 4px color-mix(in srgb, var(--color-brass) 28%, transparent);
+}
+
+.lr-slider:active::-webkit-slider-thumb {
+  transform: scale(1.13);
+}
+
+.lr-slider::-moz-range-track {
+  height: 10px;
+  border-radius: 999px;
+  background: var(--lr-slider-track-bg);
+  box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.45);
+}
+
+.lr-slider::-moz-range-thumb {
+  height: 26px;
+  width: 26px;
+  border-radius: 999px;
+  border: 2px solid var(--lr-slider-thumb-ring);
+  background: radial-gradient(circle at 32% 28%, #f7e2aa 0%, #d4a44d 52%, #8e611c 100%);
+  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.48);
+}
+
+/* Radial Elo Arc Gauge Transitions */
+.lr-gauge-arc {
+  transition: stroke-dashoffset 420ms cubic-bezier(0.2, 0.85, 0.25, 1);
+}
+
+.lr-gauge-needle {
+  transition: transform 420ms cubic-bezier(0.2, 0.88, 0.28, 1.08);
+}
+
+/* Animated 3D Brass Astrolabe / Chronometer */
+.lr-astrolabe-stage {
+  --astro-rx: 0deg;
+  --astro-ry: 0deg;
+}
+
+.lr-astrolabe-halo {
+  background: radial-gradient(circle, var(--lr-astro-halo) 0%, transparent 68%);
+  animation: lr-halo-breathe 3.5s ease-in-out infinite;
+}
+
+.lr-astrolabe-floor {
+  background: radial-gradient(ellipse, rgba(0, 0, 0, 0.44) 0%, transparent 72%);
+  transform: scaleY(0.45);
+}
+
+html:not(.dark) .lr-astrolabe-floor {
+  background: radial-gradient(ellipse, rgba(64, 46, 26, 0.26) 0%, transparent 72%);
+}
+
+.lr-astrolabe-gimbal {
+  perspective: 900px;
+  transform-style: preserve-3d;
+  transform: rotateX(var(--astro-rx)) rotateY(var(--astro-ry));
+  transition: transform 220ms var(--lr-ease-out);
+}
+
+.lr-astro-ring {
+  pointer-events: none;
+  border: 2px solid var(--lr-astro-ring-border);
+  box-shadow: 0 0 18px var(--lr-astro-ring-glow), inset 0 0 12px var(--lr-astro-ring-glow);
+}
+
+/* Outer brass bezel: continuous CW (~26s) carrying 2 bright brass spheres */
+.lr-astro-ring-outer {
+  border-width: 2.5px;
+  background: radial-gradient(circle, transparent 62%, var(--lr-astro-ring-glow) 100%);
+  animation: lr-orbit-cw 26s linear infinite;
+  will-change: transform;
+}
+
+/* Middle ticked dial ring (12 engraved marks): counter-rotating CCW (~38s) */
+.lr-astro-ring-mid {
+  border-width: 1.5px;
+  border-color: color-mix(in srgb, var(--color-brass-text) 62%, transparent);
+  background: transparent;
+  box-shadow: inset 0 0 8px var(--lr-astro-ring-glow);
+  animation: lr-orbit-ccw 38s linear infinite;
+  will-change: transform;
+}
+
+/* Inner translucent equatorial ring */
+.lr-astro-ring-inner {
+  background: color-mix(in srgb, var(--color-brass) 7%, transparent);
+  border-width: 1.5px;
+  border-style: dashed;
+  border-color: color-mix(in srgb, var(--color-brass-text) 52%, transparent);
+  box-shadow: inset 0 0 10px var(--lr-astro-ring-glow);
+  animation: lr-orbit-tilt-a 20s linear infinite;
+  will-change: transform;
+}
+
+/* Independent tilted elliptical orbiting pip inside the inner ring (~14s reverse) */
+.lr-astro-pip-orbit {
+  transform: rotateX(22deg) rotateY(-14deg);
+}
+
+.lr-astro-pip-inner {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  border-radius: 9999px;
+  animation: lr-pip-orbit-rev 14s linear infinite;
+  will-change: transform;
+}
+
+.lr-astro-tick-wrap {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  justify-content: center;
+  padding-top: 3px;
+}
+
+.lr-astro-tick {
+  display: block;
+  width: 1.75px;
+  height: 6px;
+  border-radius: 1px;
+  background: var(--color-brass-text);
+  opacity: 0.72;
+}
+
+.lr-astro-tick-major {
+  width: 2.25px;
+  height: 9px;
+  opacity: 0.96;
+}
+
+html:not(.dark) .lr-astro-tick {
+  background: #6f4910;
+}
+
+.lr-astro-pip {
+  position: absolute;
+  height: 9px;
+  width: 9px;
+  border-radius: 9999px;
+  background: radial-gradient(circle at 32% 30%, #fff4cc 0%, #d4a44d 58%, #6d4914 100%);
+  box-shadow: 0 0 12px rgba(232, 193, 112, 0.85), 0 1px 3px rgba(0, 0, 0, 0.45);
+}
+
+html:not(.dark) .lr-astro-pip {
+  background: radial-gradient(circle at 32% 30%, #f5dfa2 0%, #9a6b21 62%, #533509 100%);
+  box-shadow: 0 0 8px rgba(154, 107, 33, 0.45), 0 1px 2px rgba(54, 38, 24, 0.35);
+}
+
+.lr-astro-pip-a { top: -5px; left: 50%; margin-left: -4.5px; }
+.lr-astro-pip-a2 { bottom: -5px; left: 50%; margin-left: -4.5px; }
+.lr-astro-pip-c { top: -3.5px; left: 50%; margin-left: -3.5px; height: 7px; width: 7px; }
+
+.lr-astro-face {
+  background: var(--lr-astro-face);
+  border: 2px solid color-mix(in srgb, var(--color-brass) 74%, var(--color-parlor-border));
+  box-shadow:
+    inset 0 2px 3px rgba(255, 240, 210, 0.18),
+    inset 0 -5px 12px rgba(0, 0, 0, 0.46),
+    0 12px 26px rgba(0, 0, 0, 0.34);
+}
+
+html:not(.dark) .lr-astro-face {
+  border-color: rgba(132, 87, 20, 0.72);
+  box-shadow:
+    inset 0 2px 4px rgba(255, 255, 255, 0.82),
+    inset 0 -4px 10px rgba(84, 62, 42, 0.22),
+    0 10px 22px rgba(54, 38, 24, 0.20);
+}
+
+.lr-astro-crosshair {
+  position: absolute;
+  background: color-mix(in srgb, var(--color-brass-text) 32%, transparent);
+}
+
+.lr-astro-cross-h { width: 74%; height: 1px; }
+.lr-astro-cross-v { height: 74%; width: 1px; }
+
+/* Crisp sweeping horological chronometer hand starting off 12 o'clock */
+.lr-astro-hand {
+  position: absolute;
+  bottom: 50%;
+  left: 50%;
+  width: 2.25px;
+  height: 38%;
+  margin-left: -1.125px;
+  border-radius: 9999px;
+  background: linear-gradient(to top, var(--color-brass-text), #fff3cf);
+  transform-origin: bottom center;
+  box-shadow: 0 0 8px rgba(232, 193, 112, 0.65);
+  animation: lr-dial-tick 12s linear -2.2s infinite;
+  will-change: transform;
+}
+
+html:not(.dark) .lr-astro-hand {
+  background: linear-gradient(to top, #6b450e, #b07d24);
+  box-shadow: 0 0 6px rgba(124, 83, 18, 0.35);
+}
+
+.lr-astro-lens {
+  background: radial-gradient(circle at 34% 30%, #fff5d6 0%, #d4a44d 50%, #7d5312 100%);
+  border: 2px solid var(--color-parlor-shell);
+  box-shadow: 0 0 18px var(--color-brass-glow), inset 0 1px 2px rgba(255, 255, 255, 0.55);
+  animation: lr-lens-breathe 3.5s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+/* Two independent floating diamond stars with rotation + bob + twinkle */
+.lr-astro-diamond {
+  position: absolute;
+  height: 9px;
+  width: 9px;
+  border: 1.5px solid var(--color-brass-text);
+  background: color-mix(in srgb, var(--color-brass) 32%, transparent);
+  box-shadow: 0 0 12px var(--color-brass-glow);
+  will-change: transform, opacity;
+}
+
+html:not(.dark) .lr-astro-diamond {
+  border-color: #7c5312;
+  background: rgba(154, 107, 33, 0.24);
+}
+
+.lr-astro-diamond-1 {
+  top: -8px;
+  right: 18px;
+  animation: lr-diamond-float-a 4s ease-in-out infinite;
+}
+
+.lr-astro-diamond-2 {
+  bottom: 4px;
+  left: -10px;
+  animation: lr-diamond-float-b 5.5s ease-in-out -1.4s infinite;
+}
+
+/* Ambient Light Motes behind Hero */
+.lr-mote {
+  position: absolute;
+  border-radius: 9999px;
+  background: radial-gradient(circle, rgba(232, 193, 112, 0.65) 0%, transparent 72%);
+  opacity: 0.35;
+  animation: lr-mote-drift 9s ease-in-out infinite;
+}
+html:not(.dark) .lr-mote {
+  background: radial-gradient(circle, rgba(168, 118, 36, 0.45) 0%, transparent 72%);
+  opacity: 0.28;
+}
+.lr-mote-1 { width: 6px; height: 6px; top: 18%; left: 12%; animation-duration: 8.4s; }
+.lr-mote-2 { width: 4px; height: 4px; top: 68%; left: 26%; animation-duration: 11.2s; animation-delay: -2s; }
+.lr-mote-3 { width: 7px; height: 7px; top: 24%; left: 54%; animation-duration: 9.6s; animation-delay: -4s; }
+.lr-mote-4 { width: 5px; height: 5px; top: 72%; left: 74%; animation-duration: 10.4s; animation-delay: -1s; }
+.lr-mote-5 { width: 4px; height: 4px; top: 16%; left: 86%; animation-duration: 12s; animation-delay: -5s; }
+
+/* Slightly faster layered motion when user selects Fast mode */
+[data-motion="fast"] .lr-astro-ring-outer { animation-duration: 16s; }
+[data-motion="fast"] .lr-astro-ring-mid { animation-duration: 24s; }
+[data-motion="fast"] .lr-astro-ring-inner { animation-duration: 13s; }
+[data-motion="fast"] .lr-astro-pip-inner { animation-duration: 9s; }
+[data-motion="fast"] .lr-astro-hand { animation-duration: 8s; }
+[data-motion="fast"] .lr-astro-lens,
+[data-motion="fast"] .lr-astrolabe-halo { animation-duration: 2.5s; }
+[data-motion="fast"] .lr-astro-diamond-1 { animation-duration: 2.8s; }
+[data-motion="fast"] .lr-astro-diamond-2 { animation-duration: 3.8s; }
+
+@keyframes lr-orbit-cw {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+@keyframes lr-orbit-ccw {
+  from { transform: rotate(360deg); }
+  to { transform: rotate(0deg); }
+}
+
+@keyframes lr-orbit-tilt-a {
+  0% { transform: rotateX(48deg) rotateY(14deg) rotateZ(0deg); }
+  100% { transform: rotateX(48deg) rotateY(14deg) rotateZ(360deg); }
+}
+
+@keyframes lr-pip-orbit-rev {
+  from { transform: rotate(360deg); }
+  to { transform: rotate(0deg); }
+}
+
+@keyframes lr-dial-tick {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+@keyframes lr-halo-breathe {
+  0%, 100% { opacity: 0.72; transform: scale(0.96); }
+  50% { opacity: 1; transform: scale(1.06); }
+}
+
+@keyframes lr-lens-breathe {
+  0%, 100% { opacity: 0.92; transform: scale(1); }
+  50% { opacity: 1; transform: scale(1.07); }
+}
+
+@keyframes lr-diamond-float-a {
+  0% { transform: translateY(-5px) rotate(0deg); opacity: 0.45; }
+  50% { transform: translateY(5px) rotate(45deg); opacity: 1; }
+  100% { transform: translateY(-5px) rotate(90deg); opacity: 0.45; }
+}
+
+@keyframes lr-diamond-float-b {
+  0% { transform: translateY(5px) rotate(90deg); opacity: 0.45; }
+  50% { transform: translateY(-5px) rotate(45deg); opacity: 1; }
+  100% { transform: translateY(5px) rotate(0deg); opacity: 0.45; }
+}
+
+@keyframes lr-mote-drift {
+  0%, 100% { transform: translate3d(0, 0, 0); opacity: 0.24; }
+  50% { transform: translate3d(6px, -10px, 0); opacity: 0.56; }
+}
+
+/* Quick Staggered Entrance Choreography (<= 450ms total) */
+@keyframes lr-stage-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0) scale(0.99);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.lr-stage-in {
+  animation: lr-stage-in 320ms cubic-bezier(0.2, 0.85, 0.25, 1) both;
+}
+
+.lr-delay-1 { animation-delay: 50ms; }
+.lr-delay-2 { animation-delay: 110ms; }
+.lr-delay-3 { animation-delay: 170ms; }
+.lr-delay-4 { animation-delay: 230ms; }
+
+/* Ensure continuous decorative animations halt cleanly under reduced motion, instant, or low-battery */
+@media (prefers-reduced-motion: reduce) {
+  .lr-astro-ring,
+  .lr-astro-pip-inner,
+  .lr-astro-hand,
+  .lr-astro-lens,
+  .lr-astro-diamond,
+  .lr-astrolabe-halo,
+  .lr-mote,
+  .lr-turn-dot,
+  .lr-keycap-primary::after,
+  .lr-stage-in {
+    animation: none !important;
+    animation-play-state: paused !important;
+  }
+  .lr-tilt-card,
+  .lr-astrolabe-gimbal {
+    transform: none !important;
+  }
+  .lr-astro-diamond {
+    transform: rotate(45deg) !important;
+  }
+}
+
+[data-motion="instant"] .lr-astro-ring,
+[data-motion="instant"] .lr-astro-pip-inner,
+[data-motion="instant"] .lr-astro-hand,
+[data-motion="instant"] .lr-astro-lens,
+[data-motion="instant"] .lr-astro-diamond,
+[data-motion="instant"] .lr-astrolabe-halo,
+[data-motion="instant"] .lr-mote,
+[data-motion="instant"] .lr-turn-dot,
+[data-motion="instant"] .lr-keycap-primary::after,
+[data-motion="instant"] .lr-stage-in,
+[data-low-battery="true"] .lr-astro-ring,
+[data-low-battery="true"] .lr-astro-pip-inner,
+[data-low-battery="true"] .lr-astro-hand,
+[data-low-battery="true"] .lr-astro-lens,
+[data-low-battery="true"] .lr-astro-diamond,
+[data-low-battery="true"] .lr-astrolabe-halo,
+[data-low-battery="true"] .lr-mote,
+[data-low-battery="true"] .lr-turn-dot,
+[data-low-battery="true"] .lr-keycap-primary::after,
+[data-low-battery="true"] .lr-stage-in {
+  animation: none !important;
+  animation-play-state: paused !important;
+}
+
+[data-motion="instant"] .lr-tilt-card,
+[data-motion="instant"] .lr-astrolabe-gimbal,
+[data-low-battery="true"] .lr-tilt-card,
+[data-low-battery="true"] .lr-astrolabe-gimbal {
+  transform: none !important;
+}
+
+[data-motion="instant"] .lr-astro-diamond,
+[data-low-battery="true"] .lr-astro-diamond {
+  transform: rotate(45deg) !important;
 }
 
 @media print {

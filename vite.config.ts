@@ -9,6 +9,7 @@ export default defineConfig(() => {
     plugins: [react(), tailwindcss()],
     optimizeDeps: {
       include: ['react', 'react-dom', 'react-dom/client', 'lucide-react', 'chess.js'],
+      exclude: ['onnxruntime-web', 'maia3-js'],
     },
     resolve: {
       dedupe: ['react', 'react-dom'],

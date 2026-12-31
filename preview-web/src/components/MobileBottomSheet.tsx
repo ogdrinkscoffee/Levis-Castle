@@ -40,7 +40,7 @@ export function MobileBottomSheet({
       }}
     >
       <div
-        className="lr-pb-safe flex max-h-[82svh] w-full max-w-[640px] flex-col rounded-t-xl border-x border-t border-[var(--color-parlor-border-strong)] bg-[var(--color-parlor-modal)] shadow-2xl"
+        className="lr-pb-safe flex max-h-[85dvh] w-full max-w-[640px] flex-col rounded-t-xl border-x border-t border-[var(--color-parlor-border-strong)] bg-[var(--color-parlor-modal)] shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex flex-col items-center border-b border-[var(--color-parlor-border)] px-4 pb-2.5 pt-2">
@@ -63,7 +63,7 @@ export function MobileBottomSheet({
           </div>
         </div>
 
-        <div className="lr-scroll overflow-y-auto px-4 py-3">{children}</div>
+        <div className="lr-scroll min-h-0 flex-1 overflow-y-auto px-4 py-3">{children}</div>
       </div>
     </div>
   );

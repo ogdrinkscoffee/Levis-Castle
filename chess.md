@@ -1,50 +1,289 @@
-# Levi's Castle — Clean-Room Product Requirements Document (`chess.md`)
+# Universal Chess App Standard & Engineering Specification (`chess.md`)
 
-> **Repository:** `https://github.com/ogdrinkscoffee/Levi-s-Castle`  
-> **License:** `AGPL-3.0-or-later`  
-> **Status:** Active clean-room specification (Phase 3 — Milestone `M0` locked; `M1–M5` pending)  
+> **Portability:** **Parts 1–10** are app-agnostic and drop directly into any future chess app (web/PWA, desktop native, mobile native, or hybrid — open-source or commercial, offline-first or cloud-synced). Copy this file, fill in `[CONFIGURE PER APP]`, and attach a project profile at the bottom (see **Active Project Profile — Appendix A** at the end for a reference instance).
+> **Rule Strength:** Every **MUST / NEVER** item is a testable release gate — not stylistic preference.
+
+---
+
+## Quick Setup — `[CONFIGURE PER APP]` Profile Slots
+
+| Slot | Value (fill in per project) | Examples |
+| :--- | :--- | :--- |
+| `[APP_NAME]` | `[CONFIGURE PER APP]` | Product display name |
+| `[LICENSE]` | `[CONFIGURE PER APP]` | `AGPL-3.0-or-later`, `MIT`, `Proprietary` |
+| `[SOURCE_URL]` | `[CONFIGURE PER APP]` | Public repository or vendor disclosure URL |
+| `[CONTACT_EMAIL]` | `[CONFIGURE PER APP]` | Real monitored security/privacy address |
+| `[TARGET_PLATFORMS]` | `[CONFIGURE PER APP]` | Web/PWA, Desktop (Win/macOS/Linux), Android, iOS |
+| `[BOARD_GEOMETRY]` | `[CONFIGURE PER APP]` | Strictly 2D (default) or explicit 3D ADR |
+| `[PIECE_SET]` | `[CONFIGURE PER APP]` | Verified vector set + SPDX license + crown style |
+| `[THEME_SYSTEM]` | `[CONFIGURE PER APP]` | Dark + Light semantic token sets (`WCAG 2.2 AA`) |
+| `[ENGINE_LINEUP]` | `[CONFIGURE PER APP]` | Classical UCI engine, human-style neural engine, or both |
+| `[PERSISTENCE_MODE]` | `[CONFIGURE PER APP]` | Offline-first local DB, optional sync seam, or cloud-synced |
+| `[MONETIZATION]` | `[CONFIGURE PER APP]` | Free/ad-free, one-time purchase, or subscription |
+| `[PUZZLE_OPENING_PACKS]` | `[CONFIGURE PER APP]` | Verified CC0 datasets or Empty/Import-only |
+
+---
+
+## Part 1 — Universal Scope, Red Lines & Product Principles
+
+1. **Durability before shortcuts:** Atomic commits, verifiable imports, and crash-safe recovery outrank optimistic UI hacks.
+2. **Board-first utility:** Open directly into a playable or resumable board — never bury the game under marketing chrome or empty metrics.
+3. **Zero hidden state or magic:** Engine availability, AI nature, move-classification formulas, and data storage location MUST be honest and inspectable.
+4. **Hard Red Lines (apply to every chess app unless waived by written ADR):**
+   - **NEVER** ship fabricated bot moves, placeholder eval scores, fake puzzle/opening packs, fake SHA-256 hashes, fake font binaries, fake contact emails, or fake 40-char CI commit SHAs.
+   - **NEVER** let a text-only LLM hand-author chess piece Bezier `<path>` curves from memory.
+   - **NEVER** put developer jargon, engine protocol identifiers, or internal diagnostics on primary user screens.
+   - **NEVER** silently swallow I/O, parse, validation, engine, or storage failures.
+   - **NEVER** introduce unrequested cloud lock-in, ads, telemetry, or 3D board transforms outside `[CONFIGURE PER APP]`.
+
+---
+
+## Part 2 — Chess Piece & Visual Asset Rules (Zero Blind SVG Generation)
+
+| Rule | Requirement | Verification |
+| :--- | :--- | :--- |
+| **2.1 Verified vector source** | Source a proven, license-verified 2D vector set (e.g., `cburnett`, `merida`, or user-supplied master SVGs) with documented license attribution and consistent stroke/fill ratios. | License manifest + manual visual inspection of all 12 glyphs (`wP..wK`, `bP..bK`). |
+| **2.2 No blind Bezier drafting** | **NEVER** generate or redraw full chess piece SVG `<path>` curves with a text-only LLM. If outbound fetches are blocked, **fail closed** and request uploaded master assets. | Review diff: zero LLM-invented piece silhouette paths. |
+| **2.3 Finial-only customization** | When customizing a crown/finial (e.g., crescent moon vs. cross on Kings), modify **only** the crown tip on a verified silhouette — preserve base proportions, stroke weights, and optical centering. | Overlay check against source silhouette + side-by-side Dark/Light render. |
+| **2.4 One canonical piece set** | One shared asset set drives: live board, move previews, drag ghost, promotion picker, capture trays, and Board Editor brush. | Code search confirms zero duplicate inline piece SVGs across screens. |
+| **2.5 Crisp scale & hierarchy** | Maintain unmistakable silhouette separation (`P < R < N < B < Q < K`) down to `24×24px` (capture trays) and crisp vector scaling at `2×–4×` DPR. | Screenshot review at `390×844` and `1440×900`. |
+
+---
+
+## Part 3 — Anti-Wireframe UI Craft, Layout & Human Copy Discipline
+
+### 3.1 Surface Craft & Chromatic Restraint
+- **Layered luminance over wireframe borders:** Build depth using elevation steps, subtle `1px` top inner highlights, inset wells, and grounded contact shadows. **Ban** harsh thin border rectangles wrapping every card, section, and nested sub-panel.
+- **Tactile chrome strictly on controls:** Subtle 3D bevels and `1–2px` keycap press travel belong **only** on interactive controls (buttons, segmented toggles, sliders, chips, action cards) — **never** on the chessboard squares or dense move tables.
+- **Restrained accents:** Prefer refined metallic or desaturated accent gradients over screaming flat primary or harsh mustard blocks. Keep semantic move-tier tints disciplined and legible on both Dark and Light surfaces.
+- **High-contrast piece pads (Editor & Trays):** Place **both White and Black pieces** inside contrasting mini-pads/tiles in the Board Editor brush and capture trays so dark pieces never disappear into dark surfaces and light pieces never wash out on light surfaces.
+
+### 3.2 Structural Screen Rules
+- **Chessboard-first Home hierarchy:** Lead above the fold with a live/resumable 2D board or the primary match launcher. **Never** greet a new player with a wall of empty `0 / 1500 / 0 / 0` stat cards.
+- **Integrated Game Review chrome:**
+  - Slim Eval Bar (`10–14px` wide) pinned **flush** against the board edge with an anchored score pill (`+0.4`, `M3`, `=` — `tabular-nums`).
+  - Cohesive single-row transport bar directly beneath the board: `|<` · `<` · `>` · `>|` · `Flip` · `Play from here`.
+  - Collapsible PGN import/paste panel so the board and move list stay dominant.
+- **Empty states over fake data:** If an optional engine pack, puzzle deck, or opening book is absent, render a calm, honest Empty/Import card with a single clear action.
+
+### 3.3 Banned Dev Jargon vs. Plain-English Copy Table
+
+Internal diagnostics, engine builds, hashes, and protocol logs live **strictly** inside `Settings → Diagnostics`.
+
+| Banned on Primary UI | Use Plain English Instead |
+| :--- | :--- |
+| `WASM: ready` / `Worker OK` (header) | *(Omit from header; show only when loading/error in match strip)* |
+| `Glicko-2 (RD=350, σ=0.06)` (Home card) | `Puzzle Rating` (keep rating algorithm under `Settings → Diagnostics` / `About`) |
+| `MultiPV=2` / `cp loss` / `depth 18` (button/header) | `Engine lines` / `Deep review` / `Top 2 suggestions` |
+| `max 128 chars` / `UTF-8 NUL` (form label) | `Paste a valid FEN position` *(explain exact error only after invalid input)* |
+| `UCI_LimitStrength=true` / `Skill Level=4` | `Strength 1400` / `Friendly` |
+| `SHA-256 mismatch` / `ONNX Runtime init err` | `Engine file could not be verified. Open Settings → Pack Manager.` |
+| `IndexedDB quota exceeded` / `SQLITE_FULL` | `Storage is full. Free space or export old games to continue.` |
+| `AbortError` / `TimeoutError` | `Search stopped.` / `The engine took too long — try again.` |
+| `409 Conflict` / `Sync queue pending` | `Changes saved on this device` / `Choose which version to keep` |
+| `FEN invalid: ep square` | `That position isn't legal yet — check king count and pawns.` |
+
+---
+
+## Part 4 — Responsive Navigation, Input Parity, Accessibility & Zero-CLS
+
+### 4.1 Zero Wrapped Header Chrome
+- **Desktop (`>= 768px`):** Single-row labeled top header (or compact left rail + slim top bar). Zero text wrapping, zero overflowing icon soup, max 1 primary CTA.
+- **Mobile (`< 768px`):** Ultra-clean single-row top bar (`<= 52px` tall, zero status text crammed beneath the title) + labeled bottom tab bar (`<= 5` tabs, `>= 48×48px/dp` tap targets, safe-area inset aware). Secondary tools live inside a clean sheet/drawer.
+- **Foldables / Tablets (`>= 600dp`):** Adaptive board-dominant two-pane split; preserve board aspect ratio (`1:1`) without clipping controls or pushing move transport below the fold.
+
+### 4.2 Accessibility & Input Parity (`WCAG 2.2 AA`)
+- **Single-pointer move alternatives (`WCAG 2.5.7`):** Never require drag-and-drop. Always provide tap-source → tap-target move input, coordinate/SAN entry slot, and keyboard navigation.
+- **Slider steppers:** Pair **every** Elo/strength/depth slider with discrete `−` / `+` stepper buttons for single-tap precision.
+- **Focus & contrast:** Unobstructed focus rings (`WCAG 2.4.11`), `>= 4.5:1` contrast for all text/labels, and strictly separate `>= 3.0:1` (`SC 1.4.11`) non-text border/focus tokens from text foreground tokens.
+- **Dynamic scaling:** Support `>= 200%` dynamic font scaling without clipped labels or overlapping buttons.
+- **Colorblind-safe move tiers:** Every review annotation MUST combine **three channels**: distinct symbol/glyph + plain-text label + color tint (never color alone).
+- **Screen readers:** Announce moves in clear algebraic English (e.g., `"White plays Knight to f3, check"`), clock warnings, and game outcomes via polite live regions.
+- **Motion safety:** Offer `Normal | Fast | Instant` motion controls; automatically drop to `0ms` when `prefers-reduced-motion: reduce` or Low Battery Mode is active. Animate compositor-only properties (`transform`, `opacity`).
+
+### 4.3 Zero-CLS Layout Contract (`CLS = 0.00`)
+- Lock explicit aspect ratio / dimensions for: chessboard container, eval bar, clocks, move list viewport, capture trays, promotion picker, and async loading skeletons.
+- Use `font-variant-numeric: tabular-nums` on **all** clocks, Elo ratings, eval scores, move numbers, accuracy percentages, and streaks.
+- Hydrating saved state, loading an engine worker, or swapping a review annotation MUST produce **zero** vertical or horizontal jump across fold, rotate, and resize events.
+
+---
+
+## Part 5 — Merged Engine Picker, Strength Calibration & Fair AI UX
+
+### 5.1 Unified Picker Structure (`Bot Roster | Custom Elo`)
+- Present one merged dialog/sheet with two tabs: **`Bot Roster`** (named curated personalities) and **`Custom Elo`** (slider + `−`/`+` steppers + quick presets).
+- **Dynamic non-dead presets:** Strength preset chips MUST reflect the **active engine's actual Elo floor and ceiling** (never show disabled/dead chips that jump outside the engine's supported range), plus an explicit uncapped **`Max`** mode.
+- **Engine-only badge pill:** Display only the engine name inside the badge pill (never duplicate the Elo number immediately beside itself, e.g., never `"1400 · SF 1400"`).
+- **Clean Pack Manager separation:** **Zero** `.onnx`/model upload dropzones, hash readouts, or retry buttons inside the opponent picker. If a pack is absent, show a sleek locked badge linking directly to **`Settings → Pack Manager`**.
+
+### 5.2 Calibration, Review Tiers & Fair AI Disclosure
+- **Dual-regime calibration:**
+  - *Human-style neural policy engine:* sliding move-history tensor, strict legal-move logit mask, documented sampling temperature (e.g., `0.7–1.2`, default `1.0`), Elo strictly clamped to trained range.
+  - *Classical UCI engine:* below `UCI_Elo` floor, blend `Skill Level` + bounded depth/temperature deterministically; within supported range, use `UCI_LimitStrength=true` + `UCI_Elo`; `Max` disables strength limiting.
+- **Transparent 9-tier move classification** (logistic win-probability curve on `MultiPV=2` evaluations, calibrated identically across platforms):
+  `Book` · `Brilliant` · `Great` · `Best` · `Excellent` · `Good` · `Inaccuracy` · `Mistake` · `Blunder`.
+  *(Exact win-probability loss thresholds MUST live in one shared pure-core module with unit tests.)*
+- **AI opponent disclosure:** Display a concise, plain-English disclosure in the opponent picker and active match header stating that the opponent is an automated chess engine (supporting transparency obligations such as EU AI Act Art. 50; keep full legal citation under **`Settings → Legal`**).
+
+---
+
+## Part 6 — Pure Chess Domain Core, Edge-Case Rules & Single Source of Truth
+
+### 6.1 Architectural Boundary
+- Keep chess rules, clocks, ratings, spaced repetition, PGN/FEN codecs, and move-tier math inside **one pure zero-UI, zero-DB, zero-network module/crate**:
+  - *Native multi-platform:* single core library (e.g., Rust crate bridged via `UniFFI` or C ABI) shared by desktop and mobile.
+  - *Web/PWA:* pure TypeScript package shared across main thread and Web Workers.
+- **Zero duplication:** UI layers, database adapters, and engine wrappers MUST call the domain core — never reimplement legality, flag checks, Elo math, or PGN parsing.
+
+### 6.2 Mandatory Correctness Invariants Checklist
+- [ ] **Clock flag-draw rule (critical trap):** On timeout, inspect **only the non-flagging opponent's** mating material (e.g., flagging with pawns remaining against lone `K+N`, `K+B`, or same-color bishops is a **draw**). **NEVER** rely solely on board-wide `is_insufficient_material()`.
+- [ ] **Full legal-move parity (`perft` verified):** Castling rights (through/out of/into check, rook capture revokes right), en passant (including discovered horizontal pin!), all 4 promotion pieces including underpromotion.
+- [ ] **Draw rules:** Threefold claimable / fivefold automatic repetition, 50-move claimable / 75-move automatic rule, stalemate, dead positions.
+- [ ] **Single-slot premove safety:** Max 1 queued premove; auto-clear immediately if opponent captures the premoved piece or renders the move illegal (no phantom moves or clock theft).
+- [ ] **Board Editor strict validation:** Exactly 1 White King + 1 Black King, zero pawns on ranks `1` or `8`, non-side-to-move NOT in check, valid castling flags matching actual piece positions, valid en passant target square, bounded FEN length.
+- [ ] **Deterministic ratings & learning:** Pure Glicko-2 (documented start rating/RD/volatility), SM-2 spaced repetition intervals, and **local calendar-day** streaks (handle DST and midnight boundaries cleanly without UTC drift).
+
+---
+
+## Part 7 — Engine Runtime, Hostile-Input Security & Offline-First Storage
+
+### 7.1 Engine Runtime Matrix (By Target Platform)
+
+| Platform | Execution Strategy | Mandatory Safety & Teardown Rules |
+| :--- | :--- | :--- |
+| **Web / Browser / Preview** | Isolated Web Worker running single-threaded lite WASM (avoids mandatory `COOP`/`COEP` headers that break iframes & embeds). | Serialized command queue; cancelable `stop` + explicit timeout per search; `worker.terminate()` on dispose; persistent workspace in `IndexedDB` (never raw `localStorage` for full game histories). |
+| **Desktop Native** | Isolated child process speaking UCI over pipes. | `shell: false` argument arrays; minimal stripped environment; **`stderr` redirected to `Stdio::null()`** (prevents unread-pipe deadlocks!); bounded stdout line/byte caps; explicit timeouts; idle unload timer; deterministic `Drop` / kill-and-wait teardown. |
+| **Mobile / Android (API 36+)** | Prefer **in-process JNI worker thread** with uncompressed, page-aligned `.so` libraries over `ProcessBuilder`/`execve` (avoids SELinux `W^X` denials). | **16 KB `.so` ELF alignment** (`NDK r28+`, `useLegacyPackaging = false`, verify via `zipalign -c -P 16 -v 4`, `readelf -l`, `getconf PAGE_SIZE = 16384`); remove hard `exit()` calls in native C++ code; **reset global/TT state between games**; cancelable worker loop. |
+
+**Mobile Platform Hygiene:** Set `allowBackup="false"` + explicit `data_extraction_rules.xml`; use Storage Access Framework (SAF) instead of broad storage permissions; gate `INTERNET` permission strictly on whether optional in-app downloads exist (zero silent network permission in offline-only builds).
+
+### 7.2 Hostile-Input Validation & Pack Integrity
+- **PGN / FEN / text inputs:** Strict UTF-8 validation; reject NUL (`\0`) bytes; hard caps on file bytes, move count per game, and nested RAV depth (e.g., max depth `16`); bounded header/comment lengths.
+- **Archive & import safety:** Stage inside isolated temp directory; reject zip-slip (`../`, absolute paths), symlinks, encrypted entries, excessive entry counts, and zip-bomb decompression ratios; validate magic bytes / MIME consistency; delete staging dir on every exit path.
+- **Downloadable model/engine packs:**
+  - Explicit state machine: `NOT_INSTALLED | DOWNLOADING | VERIFYING | EXTRACTING | READY | DEGRADED | ERROR`.
+  - Free-space precheck before download (`compressed + installed + safety buffer`).
+  - HTTP `Range` resume with bounded retries and abort handles.
+  - Reject HTML/XML/JSON magic bytes masquerading as weights/archives.
+  - Verify **exact byte size + pinned lowercase SHA-256 + upstream weight distribution license** before enabling (`fail closed` on mismatch).
+  - Never commit partially verified files — atomic move into place only after verification passes.
+
+### 7.3 Atomic Local-First Persistence Checklist
+- [ ] Atomic file writes: sibling temp file → flush/`fsync` → atomic rename (bounded retry on transient OS locks) → cleanup temp on error.
+- [ ] SQLite hardening (when used): `WAL` mode, `foreign_keys = ON`, `synchronous = FULL`, parameterized queries only.
+- [ ] Forward-only versioned schema migrations with rolling pre-migration backups.
+- [ ] **Read-only guard** when on-disk schema version is newer than the running binary (refuse downgrade writes).
+- [ ] Corrupt-DB quarantine & user-guided recovery (never silently wipe user games on parse error).
+- [ ] Cursor-paginated game history (`limit` + hard ceiling) for constant-memory scrolling.
+- [ ] Checksummed portable export/import bundle (`games.pgn` + `data.json` + SHA-256 `manifest.json`).
+- [ ] Redacted diagnostic export (strip paths, tokens, personal info).
+- [ ] Double-confirmed destructive reset (typed confirmation phrase, e.g., `"ERASE ALL LOCAL DATA"`).
+- [ ] Clean unimplemented `SyncRepository` port seam when offline-first (zero accidental backend lock-in).
+
+---
+
+## Part 8 — Zero Fabrication, Honesty & License Compatibility
+
+### 8.1 Zero-Fabrication Rules
+- **No fake gameplay data:** If a neural engine pack is absent, disable that bot mode cleanly with a Pack Manager link — never substitute random/stockfish moves pretending to be neural output.
+- **No fake starter packs:** Ship verified `CC0` / public-domain puzzle and opening packs, or show an honest Empty/Import state.
+- **No fake integrity metadata:** Zero invented SHA-256 hashes, zero placeholder font binaries, zero invented disclosure emails, zero guessed 40-char CI action commit SHAs.
+- **Honest verification ledger:** Every test, build, device check, and alignment gate is `Unverified` until executed on the current revision with observed exit code `0`.
+
+### 8.2 Mandatory License Compatibility Matrix (Check Before Shipping)
+
+| Component Category | Required Check |
+| :--- | :--- |
+| **App License** | Confirm outbound license matches `[LICENSE]` and allows commercial/store distribution as intended. |
+| **Chess Rules Library** | Verify copyleft vs. permissive terms (e.g., `GPL-3.0-or-later` / `AGPL-3.0-or-later` vs. `MIT`/`BSD`/`Apache-2.0`). |
+| **Chess Engine(s)** | Decide **process isolation (UCI subprocess)** vs. **linking (JNI/WASM/static)**; confirm corresponding source delivery obligation for GPL/AGPL engines. |
+| **Model Weights** | Verify **weight license** separately from inference-code license (research-only weights cannot ship commercially or redistribute without permission). |
+| **Piece SVGs & Icons** | Record exact asset pack name, author, version, and SPDX license in `THIRD_PARTY_NOTICES`. |
+| **Fonts** | Bundle only verified genuine font binaries with OFL/permissive licenses (zero fake/renamed files). |
+| **Puzzle & Opening Datasets** | Confirm `CC0` / public domain / explicit license grant and attribute source. |
+| **App-Store DRM Compatibility** | Check copyleft anti-tivoization/DRM clauses (e.g., `AGPL-3.0` §6/§7 vs. iOS App Store distribution) **before** committing to mobile store targets. |
+
+---
+
+## Part 9 — Legacy Extraction & Dual-Environment Dev Protocol
+
+### 9.1 Preview Harness vs. Native Release Toolchain
+
+| Dimension | Web Preview Harness (e.g., `preview-web/`) | Native Release Toolchain (`crates/`, `apps/`) |
+| :--- | :--- | :--- |
+| **Purpose** | Rapid interactive UX, visual craft, layout, and WASM engine smoke tests inside a browser/sandbox. | Shipping production binaries (desktop native, mobile native, signed installers). |
+| **Build Output** | Browser bundle + lite WASM worker + `IndexedDB`. | Compiled native binaries, `.apk`/`.aab`, `.msi`/`.dmg`/`.AppImage`. |
+| **Ledger Rule** | **NEVER** claim a passing preview build proves Rust, Kotlin, JNI, or 16 KB `.so` verification passed. | Native gates stay `Unverified` until run on the real native toolchain/device. |
+| **Feature-Sync Rule** | Log every UX, copy, contrast, or layout fix proven in preview as a concrete follow-up item for native targets. | Port proven preview refinements cleanly without copying preview-only shims into native code. |
+
+### 9.2 Safe Legacy Zip Transplant Checklist
+1. Extract into an isolated staging directory with zip-slip/zip-bomb checks enabled — never directly over the live repo.
+2. Produce a **read-only Extract vs. Discard Table** before moving any file.
+3. Apply a strict **denylist** (remove legacy cloud backends, auth rules, secrets, `COOP`/`COEP` headers, deprecated 3D board code, dead engine glue, unrequested analytics).
+4. Rewire kept UI components strictly to the active domain core, engine interface, and persistence adapter.
+5. Delete the staging directory completely when finished.
+6. Run `grep` hygiene verification confirming zero leaked legacy names, URLs, secret keys, or banned APIs remain.
+
+---
+
+## Part 10 — Mandatory Release & Visual Verification Gates
+
+### 10.1 Static & Automated Unit Gates
+- [ ] Pure chess rules + `perft` test suite (castling, EP, underpromotion, repetitions, 50-/75-move, stalemate).
+- [ ] **Flag-draw suite:** Explicitly test losing-on-time with pawns remaining vs. lone `K+N`, `K+B`, and same-color bishops.
+- [ ] Hostile-input fuzz smoke tests (truncated/huge PGNs, deep RAVs, malformed FENs, NUL bytes, zip-slip/zip-bomb archives, HTML disguised as `.onnx`).
+- [ ] Mocked UCI subprocess tests (malformed lines, hangs/timeouts, cancel/abort, stderr spam deadlock immunity, clean teardown).
+- [ ] Storage fault tests (atomic write rollback, migration + pre-migration backup, newer-schema read-only guard, corrupt-DB quarantine).
+- [ ] Doc/link/license/secret/contrast scans exiting `0`.
+
+### 10.2 Real Runtime & Visual Verification Gates
+- [ ] **Mandatory inspected screenshots** at **mobile (`390×844`)** AND **desktop (`1440×900`)** across:
+  1. Home
+  2. Play (active game + Opponent Picker)
+  3. Board Editor
+  4. Game Review
+  5. Settings / Legal / Pack Manager
+  — in **both Dark and Light themes**!
+- [ ] **Visual pass criteria:** Zero console errors, zero wrapped header rows, clearly visible Black **and** White pieces in Board Editor brush & capture trays, flush Eval Bar pinned to board edge, unobstructed focus rings, crisp `tabular-nums`, `CLS = 0.00`.
+- [ ] **Native release gates (mark `Unverified` until executed on target hardware):** Release compile/signing, Android 16 KB `.so` checks (`zipalign -c -P 16 -v 4`, `readelf -l`, `apksigner verify`, `adb shell getconf PAGE_SIZE = 16384`), and 60/120 Hz frame-time profiling (`P95 <= 16.67ms` / `<= 8.33ms`).
+
+---
+
+## Active Project Profile — Appendix A: Levi's Castle
+
+> This profile binds the universal standard above (**Parts 1–10**) to **Levi's Castle** without polluting the reusable specification.
 > **Companion Specs:** [`AGENTS.md`](AGENTS.md) · [`DESIGN.md`](DESIGN.md) · [`docs/SPEC.md`](docs/SPEC.md) · [`docs/SECURITY_AND_COMPLIANCE.md`](docs/SECURITY_AND_COMPLIANCE.md) · [`docs/WORKFLOW_AND_TESTING.md`](docs/WORKFLOW_AND_TESTING.md) · [`docs/RESPONSIVE_LAYOUT.md`](docs/RESPONSIVE_LAYOUT.md)
+> **ADRs:** [`ADR-0001`](docs/adr/0001-stack-iced-and-uniffi-shared-core.md) · [`ADR-0002`](docs/adr/0002-agpl3-licensing-and-ios-deferral.md) · [`ADR-0003`](docs/adr/0003-android-stockfish19-jni-vs-execve.md) · [`ADR-0004`](docs/adr/0004-local-first-zero-firebase-and-fail-closed-packs.md)
 
-## 1. Mission & Positioning
-**Levi's Castle** is a free, open-source (`AGPL-3.0-or-later`), local-first, ad-free chess parlor delivering human-like **Maia-3 (`5m`, `600–2600` Elo)** and **Stockfish 19 (`250–3190 + Max`)** natively on **Android (Kotlin 2.5 + Jetpack Compose 1.13 + Material 3 1.5, API 36)** and **PC Desktop (Rust + `iced 0.14.0` MIT)**.
+| Slot | Levi's Castle Locked Decision |
+| :--- | :--- |
+| **App & Repository** | **Levi's Castle** (`https://github.com/ogdrinkscoffee/Levi-s-Castle`) — free, open-source, ad-free, local-first chess parlor |
+| **License & Store Scope** | `AGPL-3.0-or-later` (iOS App Store deferred per `ADR-0002`); visible `Source` link & EU AI Act Art. 50 disclosure |
+| **Visual System** | **Parlor Dark & Parlor Light** W3C `2025.10` tokens (`design-tokens.tokens.json`, `WCAG 2.2 AA`); **strictly 2D board** (zero 3D toggle/tilt/WebGL); **crescent-finial Kings** on both White & Black (zero cross finials) |
+| **Shared Core** | Pure Rust `crates/chess-core` using `shakmaty = "0.31.0"` (`GPL-3.0-or-later`), bridged to Android Kotlin via `uniffi = "0.33.0"` (`MPL-2.0`) |
+| **Engines** | **Maia-3 (`5m`, `22,550,022 B`, `600–2600` Elo):** `ort = "=2.0.0-rc.15"` (PC) / `onnxruntime-android:1.31.1` (Android CPU/XNNPACK), **fail-closed** until official SHA-256 + weight license verified · **Stockfish 19 (`250–3190 + Max`, `SFNNv16`):** PC isolated UCI subprocess (`30s` idle unload) / Android in-process JNI (`libstockfish19.so`, `useLegacyPackaging = false`, `NDK r28+`, 16 KB aligned) |
+| **Target Platforms** | **PC Desktop:** Rust + `iced 0.14.0` (`MIT`) · **Android (API 36):** Kotlin `2.5.0` + Jetpack Compose (`BOM 2026.12.00`, `1.13.x`) + Material 3 `1.5.0` · **Web Preview Harness:** `preview-web/` (Vite + React + single-threaded `stockfish-19-lite-single.wasm` + `IndexedDB`) |
+| **Persistence & Non-Goals** | **Zero Firebase** (`ADR-0004` — no Auth, Firestore, Hosting, or `COOP`/`COEP`); SQLite (`rusqlite >= 0.41.1` / `libsqlite3-sys >= 0.39.0` on PC; `Room` on Android), WAL + `foreign_keys = ON` + `synchronous = FULL`, `LocalOnlySyncAdapter` seam |
+| **Bot Roster** | 12 original parlor bots (`600–2800` Elo: 8 Maia-3 `600–2600` + 4 SF19 specialists `1000–2800`), zero copyrighted names |
+| **Performance & 16 KB Gate** | `P95 <= 16.67ms` (60 Hz) / `<= 8.33ms` (120 Hz); `CLS = 0.00`; Android `arm64-v8a`, `NDK r28+`, `AGP 8.5.1+`, Feb 1, 2027 16 KB `.so` deadline |
 
-It cleanly supersedes the legacy "Levi's Rook" web prototype with **zero Firebase**, **zero subscriptions**, **zero paywalled analysis**, **zero ads**, **zero 3D chessboards/pieces**, and **crescent-moon finial Kings** (zero cross finials on either White or Black King).
+### Locked `P0` MVP Flows (`ACT-064` Traceability)
 
-## 2. Locked Technology Decisions (Phase 2)
-- **Shared Core (`crates/chess-core`):** Pure zero-UI Rust crate using `shakmaty = "0.31.0"` (`GPL-3.0-or-later`), bridged to Android Kotlin via `uniffi = "0.33.0"` (`MPL-2.0`) — see [`docs/adr/0001-stack-iced-and-uniffi-shared-core.md`](docs/adr/0001-stack-iced-and-uniffi-shared-core.md).
-- **Engine Host (`crates/engine-host` + Android native):**
-  - **Maia-3 (`5m`, `22,550,022 B`, `600–2600` Elo):** `ort = "=2.0.0-rc.15"` (PC CPU) / `onnxruntime-android:1.31.1` (Android CPU + XNNPACK). **Fail-closed (`Blocked (Manual)`)** until official upstream SHA-256 hash and weight distribution license are verified and pinned.
-  - **Stockfish 19 (`SFNNv16`):** PC isolated UCI subprocess (`shell: false`, stripped env, `30s` idle teardown); Android **in-process JNI wrapper (`libstockfish19.so`) on a dedicated cancelable worker thread** (`useLegacyPackaging = false`, NDK `r28+`, 16 KB page-aligned) — see [`docs/adr/0003-android-stockfish19-jni-vs-execve.md`](docs/adr/0003-android-stockfish19-jni-vs-execve.md).
-- **PC Desktop UI:** `iced 0.14.0` (`MIT`), pure Rust native rendering (`wgpu` / `tiny-skia`), zero webview/Tauri.
-- **Android UI:** Kotlin `2.5.0` + Jetpack Compose (`BOM 2026.12.00`, `1.13.x`) + Material 3 `1.5.0` Expressive, API 36, edge-to-edge, predictive back, `smallestWidth >= 600dp` split-pane foldable/tablet layout.
-- **Persistence:** Local-first SQLite (`rusqlite >= 0.41.1` / `libsqlite3-sys >= 0.39.0` on PC; `Room` on Android), WAL mode, `foreign_keys = ON`, `synchronous = FULL`, atomic writes (`RULE-04`), forward-only migrations with pre-migration backup (`FR-006`). Unimplemented `SyncRepository` seam (`LocalOnlySyncAdapter`) ready for future PocketBase/Supabase (`P1/P2`).
-
-## 3. Explicit Non-Goals (Hard Red Lines)
-- **Zero Firebase** (no Auth, Firestore, Hosting, `signInWithPopup`, `firestore.rules`, or `COOP`/`COEP` workarounds).
-- **Zero 3D chessboard or 3D chess pieces** (no `2D | 3D` toggle, no `perspective`/`preserve-3d` tilt, no standing 3D pieces, no WebGL/Three.js board). Every board, preview, drag ghost, promotion picker, and capture tray is **strictly 2D**.
-- **Zero cross finials on Kings** — both White and Black Kings MUST use a sculpted **crescent moon finial**.
-- **Zero** ads, paywalls, forced login, PCI DSS payments, LLM/RAG chat/vector DB, telemetry selling, or React/Vite/Capacitor code.
-- **Zero** fake Maia-3 replies, fake SHA-256 placeholders, unverified starter puzzles/openings, or fabricated build claims (`RULE-03`, `RULE-13`).
-
-## 4. The 16 `P0` MVP Flows (Locked Traceability)
-1. **`P0-01` — Merged Engine Picker (`Bot Roster | Custom Elo`):** Unified `250–3190 + Max` slider (`Max` = uncapped SF19), `Human-like (Maia-3)` toggle, dynamic strength presets (`600 · 1000 · 1300 · 1600 · 2000 · 2300 · 2600` when Maia-3 ON; `500 · 1000 · 1350 · 1600 · 2000 · 2500 · 3000` when OFF), engine-only badge pill (never duplicate Elo right beside itself). No `.onnx` upload/retry clutter inside the picker.
-2. **`P0-02` — Play vs. Maia-3 (`5m`, `600–2600` Elo):** Sliding Chessformer move-history tensor, strict legal-move logit mask, `temperature = 1.0` default (`0.7–1.2` per bot), Elo clamped `[600, 2600]`. Disabled fail-closed if `maia3_5m.onnx` pack is absent or fails SHA-256.
-3. **`P0-03` — Play vs. Stockfish 19 (`250–3190 + Max`):** `< 1320` blends `Skill Level` + bounded depth/softmax; `1320–3190` uses `UCI_LimitStrength=true` + `UCI_Elo`; `Max` = uncapped SF19 (`movetime 1500ms` play / depth `16–22` review).
-4. **`P0-04` — Bot Roster Personalities:** 12 original parlor bots (`600–2800` Elo: 8 Maia-3 `600–2600` + 4 SF19 specialists `1000–2800`) with opening-family bias and temperature tuning. Zero copyrighted names.
-5. **`P0-05` — Local Pass & Play (2P Clock):** Untimed, Bullet (`1+0`, `2+1`), Blitz (`3+0`, `3+2`, `5+0`), Rapid (`10+0`, `15+10`), Classical (`30+0`), Custom; strict insufficient-material draw on flag; optional single queued premove.
-6. **`P0-06` — Color Picker & Resume Active Game:** `White | Black | Random` + atomic auto-save & instant Resume card on Home.
-7. **`P0-07` — Strictly 2D Board Controls & Choreography:** Click-to-move, drag-and-drop, **`WCAG 2.5.7` single-tap move alternatives** (+ coordinate quick-tap list & slider steppers), board flip, undo/takeback, 2D promotion picker, clocks (`tabular-nums`), Zen mode, move-history scrubbing, and compositor-only 2D choreography (`Normal | Fast | Instant` + `prefers-reduced-motion`/Low Battery Mode `0ms`).
-8. **`P0-08` — Unlimited Stockfish 19 Game Review:** 9-tier classification (`Brilliant`, `Great`, `Best`, `Excellent`, `Good`, `Book`, `Inaccuracy`, `Mistake`, `Blunder`) via logistic win-probability curve on MultiPV=2 cp/mate scores + Eval Bar.
-9. **`P0-09` — PGN Import & Export:** Headers, comments `{}`, NAG glyphs, nested RAVs (max depth `16`, max `5 MB`/file, max `1000` moves/game, strict UTF-8/NUL rejection), Seven-Tag Roster export.
-10. **`P0-10` — Rated Puzzles & Daily Streak:** Pure Rust **Glicko-2** (start `1500`, `RD=350`, `vol=0.06`), local calendar-day streak with atomic persistence. Ships with strict parser/engine + verified classic subset OR explicit `Blocked (Manual)` empty state awaiting real CC0 Lichess pack (`RULE-03`).
-11. **`P0-11` — Opening / Training View:** Compact ECO trie + PGN repertoire import with **SM-2 lite** spaced-repetition intervals. Real CC0 opening pack required (`RULE-03`).
-12. **`P0-12` — Board Editor (FEN Setup):** Strict legal position validation (exactly 1 White + 1 Black King, no pawns on ranks 1/8, non-active side not in check, valid castling/EP rights, max `128` chars) before Play or Analyze.
-13. **`P0-13` — Local Stats Dashboard:** Ratings, game totals, accuracy trends, streaks, cursor-paginated history (`limit=50`, max `200`).
-14. **`P0-14` — Keyboard Command Palette (`Ctrl+K` / `Cmd+K`):** Full keyboard-only reach across every `P0` flow.
-15. **`P0-15` — SHA-256 Model/Engine Pack Manager:** Explicit state machine (`NOT_INSTALLED | DOWNLOADING | VERIFYING | EXTRACTING | READY | DEGRADED | ERROR`), free-space precheck (`compressed + installed + 128 MB`), HTTP `Range` resume, rejects HTML/XML/JSON magic bytes, atomic commit, idle session teardown (`120s` Maia-3 / `30s` SF19). Offline manual import lives in Settings Pack Manager ONLY.
-16. **`P0-16` — Legal, Notices, EU AI Act Art. 50 & Wipe Local Data:** Visible **`Source`** link (`https://github.com/ogdrinkscoffee/Levi-s-Castle`), `AGPL-3.0-or-later` License, Third-Party Notices, Privacy Policy, Terms of Service, **EU AI Act Art. 50** AI-opponent disclosure (picker/match header & About), and typed-confirmation `"Wipe all local data"` + full export (`games.pgn` + `data.json` + SHA-256 `manifest.json`).
-
-## 5. Budgets & Release Gates
-- **Frame budget:** `P95 <= 16.67ms` (60 Hz) / `<= 8.33ms` (120 Hz); `CLS = 0.00`; zero main-thread engine blocking.
-- **Accessibility:** `WCAG 2.2 AA`, `>= 4.5:1` contrast, `2.4.11` unobstructed focus, `2.5.7` single-tap alternatives, `>= 48x48dp` Android touch targets (`>= 44x44` compact), `>= 200%` dynamic font scaling.
-- **Android 16 KB `.so` gate (Feb 1, 2027 deadline):** `arm64-v8a` split, NDK `r28+`, AGP `8.5.1+`, `useLegacyPackaging = false`, verified via `zipalign -c -P 16 -v 4`, `readelf -l`, `apksigner verify`, and `adb shell getconf PAGE_SIZE = 16384`.
+| ID | Flow Summary |
+| :--- | :--- |
+| `P0-01` | Merged Engine Picker (`Bot Roster \| Custom Elo`, `250–3190 + Max`, dynamic presets, engine-only pill, zero upload clutter) |
+| `P0-02` | Play vs. Maia-3 (`5m`, `600–2600` Elo, Chessformer history tensor, fail-closed without verified SHA-256) |
+| `P0-03` | Play vs. Stockfish 19 (`250–3190 + Max`, `< 1320` Skill/depth blend, `1320–3190` `UCI_Elo`, uncapped `Max`) |
+| `P0-04` | 12 original Bot Roster personalities (8 Maia-3 + 4 SF19 specialists, opening bias & temperature tuning) |
+| `P0-05` | Local Pass & Play (2P clock presets + Custom, opponent-material flag-draw rule, single queued premove) |
+| `P0-06` | Color Picker (`White \| Black \| Random`) & atomic Resume Active Game card on Home |
+| `P0-07` | Strictly 2D Board Controls & Choreography (`WCAG 2.5.7` tap alternatives, steppers, Zen, `Normal \| Fast \| Instant`) |
+| `P0-08` | Unlimited Stockfish 19 Game Review (9-tier logistic win-prob curve, `MultiPV=2`, flush Eval Bar) |
+| `P0-09` | PGN Import & Export (headers, comments, NAGs, RAV depth `<= 16`, `<= 5 MB`, `<= 1000` moves, strict UTF-8) |
+| `P0-10` | Rated Puzzles & Daily Streak (pure Rust Glicko-2 `1500 / RD=350 / 0.06`, local-day streak, CC0 pack or honest empty state) |
+| `P0-11` | Opening / Training View (compact ECO trie + PGN repertoire import + SM-2 lite spaced repetition) |
+| `P0-12` | Board Editor (strict legal FEN validation, high-contrast piece brush pads, Play/Analyze handoff) |
+| `P0-13` | Local Stats Dashboard (ratings, totals, accuracy trends, streaks, cursor-paginated history `limit=50`, max `200`) |
+| `P0-14` | Keyboard Command Palette (`Ctrl+K` / `Cmd+K` full reach across every `P0` flow) |
+| `P0-15` | SHA-256 Model/Engine Pack Manager (`Settings → Pack Manager` only, state machine, free-space check, `Range` resume) |
+| `P0-16` | Legal, Notices, EU AI Act Art. 50 & Wipe Local Data (`Source`, `AGPL-3.0-or-later`, portable export + typed wipe) |

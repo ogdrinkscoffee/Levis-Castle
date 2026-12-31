@@ -48,10 +48,10 @@ export function StatsScreen({
     { label: 'Completed / archived games', value: games.length, isNum: true },
     { label: 'Reviewed games count', value: reviewed.length, isNum: true },
     { label: 'Average reviewed accuracy', text: avgPlayerAcc ? `${avgPlayerAcc}%` : 'No reviews yet' },
-    { label: 'Puzzle Glicko-2 rating', value: Math.round(workspace.puzzles.rating.rating), isNum: true },
-    { label: 'Rating deviation (RD)', text: `±${Math.round(workspace.puzzles.rating.rd)}` },
-    { label: 'Current streak', value: currentStreak, suffix: ' d', isNum: true },
-    { label: 'Longest streak', value: workspace.puzzles.streak.longest, suffix: ' d', isNum: true },
+    { label: 'Puzzle rating', value: Math.round(workspace.puzzles.rating.rating), isNum: true },
+    { label: 'Rating certainty', text: `±${Math.round(workspace.puzzles.rating.rd)}` },
+    { label: 'Current streak', value: currentStreak, suffix: currentStreak === 1 ? ' day' : ' days', isNum: true },
+    { label: 'Longest streak', value: workspace.puzzles.streak.longest, suffix: workspace.puzzles.streak.longest === 1 ? ' day' : ' days', isNum: true },
     { label: 'Openings due today', text: `${dueOpenings} of ${workspace.openings.lines.length}` },
   ];
 
@@ -62,7 +62,7 @@ export function StatsScreen({
           Local Stats Dashboard
         </h1>
         <p className="text-sm text-[var(--color-ivory-muted)]">
-          Calculated purely from your saved games, Stockfish review annotations, Glicko-2 puzzle history, and SM-2 cards.
+          Calculated locally from your saved games, reviews, puzzles, and opening practice.
         </p>
       </div>
 
@@ -88,7 +88,7 @@ export function StatsScreen({
             />
             <div
               style={{ width: `${(blackWins / totalDecisive) * 100}%` }}
-              className="bg-[#241e1a] transition-all"
+              className="bg-[#3d342d] ring-1 ring-inset ring-white/15 transition-all"
               title={`Black wins: ${blackWins}`}
             />
           </div>

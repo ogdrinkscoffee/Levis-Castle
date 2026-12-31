@@ -138,8 +138,10 @@ test('parlorData preserves 12 bots, non-duplicated engine badges, fail-closed Ma
   assert.equal(/\d{3,4}/.test(badge.label.replace('19', '')), false);
 
   const pack = getMaia3PackStatus();
-  assert.equal(pack.enabled, false);
+  assert.equal(pack.enabled, true);
   assert.equal(pack.expectedBytes, 22_550_022);
+  assert.equal(pack.sha256, 'f7bd01b3e41dceb5e93eb9f4c61e9c4db8b35411effd1d8c984b006cd74bb804');
+  assert.equal(pack.upstreamLicense, 'AGPL-3.0');
 
   assert.deepEqual(buildStockfishStrengthCommands({ kind: 'elo', elo: 250 }), [
     'setoption name UCI_LimitStrength value false',

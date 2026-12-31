@@ -37,6 +37,7 @@ export interface BoardMoveAttempt {
   to: Square;
   promotion?: PieceSymbol;
 }
+import { sharedMaia3, type Maia3Snapshot } from '../engine/maia3WorkerClient';
 import { sharedStockfish } from '../engine/stockfishWorkerClient';
 
 export interface PlayScreenProps {
@@ -75,9 +76,14 @@ export function PlayScreen({
   const [announcement, setAnnouncement] = useState('');
   const [showLiveEval, setShowLiveEval] = useState(false);
   const [liveEvalScore, setLiveEvalScore] = useState<{ whiteCp: number; whiteMate: number | null } | null>(null);
+  const [maiaState, setMaiaState] = useState<Maia3Snapshot>(() => sharedMaia3.getSnapshot());
 
   const gameRef = useRef(game);
   gameRef.current = game;
+
+  useEffect(() => {
+    return sharedMaia3.subscribe(setMaiaState);
+  }, []);
 
   // Sync sound setting to soundEngine
   useEffect(() => {
@@ -248,9 +254,10 @@ export function PlayScreen({
     };
   };
 
-  // Stockfish 19 reply worker loop
+  // Engine reply loop (Stockfish 19 UCI worker OR Maia-3 5M ONNX worker — strictly no silent fallback)
   useEffect(() => {
-    if (!game || game.mode !== 'stockfish19' || game.outcome.status !== 'ongoing') {
+    const isEngineGame = game && (game.mode === 'stockfish19' || game.mode === 'maia3');
+    if (!isEngineGame || game.outcome.status !== 'ongoing') {
       setEngineThinking(false);
       return;
     }
@@ -273,6 +280,62 @@ export function PlayScreen({
     setEngineThinking(true);
     setEngineError(null);
 
+    const commitEngineUci = (bestMoveUci: string) => {
+      if (controller.signal.aborted) return;
+      const latest = gameRef.current;
+      if (!latest || latest.id !== game.id || latest.currentFen !== game.currentFen) return;
+
+      const from = bestMoveUci.slice(0, 2) as Square;
+      const to = bestMoveUci.slice(2, 4) as Square;
+      const promo = bestMoveUci[4] as PieceSymbol | undefined;
+      const nextGame = applyCommittedMove(latest, { from, to, promotion: promo });
+      setEngineThinking(false);
+
+      if (nextGame) {
+        gameRef.current = nextGame;
+        if (nextGame.outcome.status !== 'ongoing') {
+          onFinishAndArchiveGame(nextGame);
+        } else {
+          onUpdateGame(nextGame);
+        }
+      } else {
+        setEngineError(`Engine returned an invalid move (${bestMoveUci}).`);
+      }
+    };
+
+    if (game.mode === 'maia3') {
+      const targetElo =
+        game.strength.kind === 'elo' ? game.strength.elo : 1500;
+      const priorMoves = game.moves.map((m) => m.uci);
+      sharedMaia3
+        .predictMove({
+          fen: game.currentFen,
+          ...(priorMoves.length > 0
+            ? { priorMoves, baseFen: game.initialFen }
+            : {}),
+          selfElo: targetElo,
+          oppoElo: targetElo,
+          temperature: 0,
+          topK: 5,
+          signal: controller.signal,
+        })
+        .then((res) => commitEngineUci(res.bestMoveUci))
+        .catch((err) => {
+          if (controller.signal.aborted) return;
+          setEngineThinking(false);
+          // Fail closed: never substitute Stockfish 19 when Maia-3 fails.
+          setEngineError(
+            err instanceof Error
+              ? `Maia-3 unavailable: ${err.message}`
+              : 'Maia-3 could not return a move.'
+          );
+        });
+
+      return () => {
+        controller.abort();
+      };
+    }
+
     sharedStockfish
       .searchBestMove({
         fen: game.currentFen,
@@ -280,33 +343,14 @@ export function PlayScreen({
         movetimeMs: settings.stockfishMoveTimeMs,
         signal: controller.signal,
       })
-      .then((res) => {
-        if (controller.signal.aborted) return;
-        const latest = gameRef.current;
-        if (!latest || latest.id !== game.id || latest.currentFen !== game.currentFen) return;
-
-        const from = res.bestMoveUci.slice(0, 2) as Square;
-        const to = res.bestMoveUci.slice(2, 4) as Square;
-        const promo = res.bestMoveUci[4] as PieceSymbol | undefined;
-        const nextGame = applyCommittedMove(latest, { from, to, promotion: promo });
-        setEngineThinking(false);
-
-        if (nextGame) {
-          gameRef.current = nextGame;
-          if (nextGame.outcome.status !== 'ongoing') {
-            onFinishAndArchiveGame(nextGame);
-          } else {
-            onUpdateGame(nextGame);
-          }
-        }
-      })
+      .then((res) => commitEngineUci(res.bestMoveUci))
       .catch((err) => {
         if (controller.signal.aborted) return;
         setEngineThinking(false);
         setEngineError(
           err instanceof Error
             ? err.message
-            : 'Stockfish 19 WASM could not return a move.'
+            : 'The chess engine could not return a move.'
         );
       });
 
@@ -462,7 +506,7 @@ export function PlayScreen({
   const handleUndo = () => {
     if (game.moves.length === 0 || game.outcome.status !== 'ongoing') return;
     const popCount =
-      game.mode === 'stockfish19' &&
+      game.mode !== 'pass_and_play' &&
       liveChess.turn() === game.playerColor &&
       game.moves.length >= 2
         ? 2
@@ -500,7 +544,7 @@ export function PlayScreen({
   const handleResign = () => {
     if (game.outcome.status !== 'ongoing') return;
     const activeTurn = liveChess.turn();
-    const loser = game.mode === 'stockfish19' ? game.playerColor : activeTurn;
+    const loser = game.mode !== 'pass_and_play' ? game.playerColor : activeTurn;
     const winner: Color = loser === 'w' ? 'b' : 'w';
     const finished: ActiveGameRecord = {
       ...game,
@@ -596,7 +640,13 @@ export function PlayScreen({
               </span>
               {!isPlayer && engineThinking && isTurn && (
                 <span className="font-mono-tabular text-[11px] font-medium text-[var(--color-brass-text)]">
-                  Thinking...
+                  {game.mode === 'maia3' && maiaState.progress
+                    ? maiaState.progress.phase === 'fetching'
+                      ? `Loading ${maiaState.progress.percent}%...`
+                      : maiaState.progress.phase === 'verifying'
+                      ? 'Verifying...'
+                      : 'Starting...'
+                    : 'Thinking...'}
                 </span>
               )}
             </div>
@@ -643,12 +693,35 @@ export function PlayScreen({
       </div>
 
       {/* EU AI Act Art. 50 disclosure header */}
-      {game.mode === 'stockfish19' && !zenMode && (
+      {game.mode !== 'pass_and_play' && !zenMode && (
         <div className="lr-bevel-card flex flex-wrap items-center justify-between gap-2 rounded-lg px-3.5 py-2 text-xs text-[var(--color-ivory-muted)]">
           <span>{EU_AI_ACT_DISCLOSURE}</span>
           <span className="font-mono-tabular font-semibold text-[var(--color-brass-text)]">
-            {game.timeControl.label}
+            {game.mode === 'maia3' ? 'Maia-3 (5M)' : 'Stockfish 19'} · {game.timeControl.label}
           </span>
+        </div>
+      )}
+
+      {game.mode === 'maia3' && maiaState.progress && (
+        <div
+          role="status"
+          data-testid="maia3-play-progress"
+          className="lr-bevel-card flex flex-col gap-1.5 rounded-lg border border-[var(--color-brass)]/45 px-3.5 py-2.5 text-xs"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-medium text-[var(--color-ivory)]">
+              {maiaState.progress.message}
+            </span>
+            <span className="font-mono-tabular text-[var(--color-brass-text)]">
+              {maiaState.progress.percent}%
+            </span>
+          </div>
+          <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--color-parlor-bg)]">
+            <div
+              className="h-full rounded-full bg-[var(--color-brass)] transition-[width] duration-150"
+              style={{ width: `${Math.max(4, maiaState.progress.percent)}%` }}
+            />
+          </div>
         </div>
       )}
 
@@ -676,21 +749,19 @@ export function PlayScreen({
 
       {/* Main Board & Side Deck */}
       <div className={`grid grid-cols-1 ${zenMode ? 'mx-auto w-full max-w-[620px]' : 'lg:grid-cols-12'} items-start gap-5`}>
-        <div className={`${zenMode ? '' : 'lg:col-span-7'} flex flex-col gap-3`}>
+        <div className={`${zenMode ? '' : 'mx-auto w-full max-w-[560px] lg:col-span-7'} flex min-w-0 flex-col gap-3`}>
           {renderPlayerStrip(topColor)}
 
-          <div className="flex items-stretch gap-2.5">
+          <div className="flex items-stretch gap-1.5">
             {showLiveEval && liveEvalScore && (
-              <div className="flex py-1">
-                <EvalBar
-                  whiteCp={liveEvalScore.whiteCp}
-                  whiteMate={liveEvalScore.whiteMate}
-                  orientation={orientation === 'w' ? 'white' : 'black'}
-                />
-              </div>
+              <EvalBar
+                whiteCp={liveEvalScore.whiteCp}
+                whiteMate={liveEvalScore.whiteMate}
+                orientation={orientation === 'w' ? 'white' : 'black'}
+              />
             )}
 
-            <div className="flex-1">
+            <div className="min-w-0 flex-1">
               <ChessBoard
                 fen={displayedFen}
                 orientation={orientation === 'w' ? 'white' : 'black'}
@@ -752,7 +823,7 @@ export function PlayScreen({
 
         {/* Right Panel Controls & Move Notation */}
         {!zenMode && (
-          <aside className="flex flex-col gap-4 lg:col-span-5">
+          <aside className="flex min-w-0 flex-col gap-4 lg:col-span-5">
             {/* Control Deck */}
             <div className="lr-bevel-card flex flex-col gap-3 rounded-xl p-4">
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
@@ -835,7 +906,7 @@ export function PlayScreen({
               {/* WCAG 2.5.7 Keyboard / Algebraic move input */}
               <form onSubmit={handleSanSubmit} className="flex flex-col gap-1.5 border-t border-[var(--color-parlor-border)] pt-2.5">
                 <label htmlFor="san-move-input" className="text-xs text-[var(--color-ivory-muted)]">
-                  Keyboard move entry (WCAG 2.5.7 alternative)
+                  Type a move (e.g. e4, Nf3)
                 </label>
                 <div className="flex items-center gap-2">
                   <input
