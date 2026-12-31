@@ -1,71 +1,104 @@
-# Third-Party Notices & Software Licenses — Levi's Rook
+# Third-Party Notices & Software Licenses — Levi's Castle
 
-> **Proprietary Notice:** Levi's Rook original source code, branding, SVG piece art, and compiled pure-TypeScript engine (`packages/core/`) are **All rights reserved (proprietary)**. No open-source license is granted for Levi's Rook's proprietary codebase and no root `LICENSE` file is distributed. The notices below apply strictly to third-party open-source software components bundled with, or optionally loaded in isolated Web Workers by, Levi's Rook.
+> **Project License (`AGPL-3.0-or-later`):** Levi's Castle original source code, parlor UI themes, and crescent-finial crown customizations are licensed under **GNU AGPL v3.0 or later** (see root [`LICENSE`](LICENSE)). Notices below cover bundled engines, neural weights, chess piece art, and Rust/Android/Web dependencies.
 
 ---
 
-## 1. Stockfish 19 Lite (`GPL-3.0`, Isolated External UCI Worker)
+## 1. Stockfish 19 Engine (`GPL-3.0-or-later` / `GPL-3.0`)
 
-- **Component:** `stockfish` (`19.0.2`, built from Stockfish `sf_19` with network `nn-61e7af4bb97d`)
-- **License:** GNU General Public License Version 3.0 (`GPL-3.0`)
-- **Pack Asset Inventory & Client-Side SHA-256 Digests:**
-  - `/engines/stockfish-19/stockfish-19-lite-single.js` — `28,360` bytes · SHA-256: `2ecba87750dc4dbd47085c1975610980f0cedba87ebab2e47a91f43ba5c3404c`
-  - `/engines/stockfish-19/stockfish-19-lite-single.wasm` — `1,845,971` bytes · SHA-256: `ee4f115bdb2d32cadf96cada104a05b5ec257d7ad6f57582190b49bc71f096de`
-- **Isolation Architecture:** Stockfish 19 Lite is unmodified and deployed strictly as static Web Worker pack files verified via SHA-256 (`levis-rook-packs-v1`). It activates automatically on idle or demand without blocking gates and executes exclusively inside an isolated classic Web Worker (`src/adapters/engines/stockfishClient.ts`) communicating only over standard UCI text commands. No `COOP`/`COEP` headers are required, and Stockfish static assets are excluded from core JS chunks and base Capacitor APK binaries.
-- **Complete Corresponding Source Offers & Upstream Repositories:**
-  - JavaScript / WebAssembly Wrapper (`19.0.2`): `https://github.com/nmrugg/stockfish.js/releases/tag/v19.0.2`
+- **Browser Worker (`preview-web/`):** `stockfish@19.0.2` (`stockfish-19-lite-single.js` + `.wasm`, `GPL-3.0`) — unmodified Stockfish `sf_19` with NNUE `nn-61e7af4bb97d`, executed inside an isolated Web Worker (`preview-web/src/engine/stockfishWorkerClient.ts`) communicating via UCI text commands.
+- **Desktop (`apps/desktop/`, `crates/engine-host`):** Supervised external UCI subprocess (`crates/engine-host/src/engines/stockfish.rs`, `GPL-3.0-or-later`).
+- **Android (`apps/android/`):** Dedicated in-process JNI bridge (`apps/android/app/src/main/cpp/stockfish_bridge.cpp`, `GPL-3.0-or-later`; C++ Stockfish 19 core linkage tracked separately per `docs/adr/0003-android-stockfish19-jni-vs-execve.md`).
+- **Corresponding Source & Upstream Repositories:**
   - Upstream Stockfish Engine C++ Source (`sf_19`): `https://github.com/official-stockfish/Stockfish/tree/sf_19`
+  - WebAssembly / JS Wrapper (`19.0.2`): `https://github.com/nmrugg/stockfish.js/releases/tag/v19.0.2`
   - NNUE Evaluation Network (`nn-61e7af4bb97d`): `https://tests.stockfishchess.org/nns?network_name=nn-61e7af4bb97d`
-- **Copyright:** Copyright (C) Stockfish Developers, Nathan Rugg, and Chess.com, LLC.
-- **Verbatim License Copy:** Reproduced in full in §4 below and served statically at `/licenses/GPL-3.0.txt`.
+- **Copyright:** Copyright (C) The Stockfish Developers, Nathan Rugg, and contributors.
+- **Verbatim License Copy:** Reproduced in §6 below (`GPL-3.0`).
 
 ---
 
-## 2. ONNX Runtime Web & Maia-2 Integration Policy (`MIT` Only)
+## 2. Maia-3 (`5m`, `fp16`) & ONNX Runtimes
 
-### ONNX Runtime Web (`onnxruntime-web@1.31.1`)
-- **License:** `MIT`
-- **Repository:** `https://github.com/microsoft/onnxruntime`
-- **Scope:** Lazily code-split (`ort-vendor` / worker chunk) and loaded exclusively inside `src/workers/maia2Worker.ts` (`numThreads = 1`, `proxy = false`, zero `COOP`/`COEP`) when Maia-2 neural inference is requested.
+### Maia-3 Chessformer Weights (`maia3-5m.fp16.onnx`) — `AGPL-3.0`
+- **Upstream Model & Research:** `CSSLab/maia3` (`https://github.com/CSSLab/maia3`, Chessformer architecture) and quantized ONNX distribution `bqrio/maia3-onnx` (`https://huggingface.co/bqrio/maia3-onnx`).
+- **Manifest Record (`assets/models/manifest.json`):**
+  - Model ID: `maia3_5m_fp16` (`enabled: true`, `600–2600` Elo)
+  - Filename: `maia3-5m.fp16.onnx` (`10,755,531` bytes)
+  - Verified SHA-256: `ca22fc3031975932e693f9758149302efc177749165443ed52de828add8864fa`
+  - Bundled web asset: `preview-web/public/maia3/maia3-5m.fp16.onnx`
+- **Helper Package (`preview-web/`):** `maia3-js` (`0.2.0`, `MIT`) — `https://www.npmjs.com/package/maia3-js`
+
+### ONNX Runtime (`MIT` / `MIT OR Apache-2.0`)
+- **Web (`preview-web/`):** `onnxruntime-web` (`1.31.1`, `MIT`) — `https://github.com/microsoft/onnxruntime`
+- **Android (`apps/android/`):** `com.microsoft.onnxruntime:onnxruntime-android` (`1.31.1`, `MIT`) — CPU/XNNPACK provider
+- **Rust (`crates/engine-host/`):** `ort` (`=2.0.0-rc.15`, `MIT OR Apache-2.0`, opt-in `onnx` feature) — `https://github.com/pykeio/ort`
+
 ```text
-MIT License
+MIT License (ONNX Runtime)
 Copyright (c) Microsoft Corporation. All rights reserved.
 Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
 The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### Maia-2 Model Support Policy (`MIT` Only — Maia-3 Strictly Excluded)
-- **Supported Integration:** `https://github.com/CSSLab/maia2` (`MIT` License). When provisioned at `/engines/maia-2/model.onnx` or `VITE_MAIA2_MODEL_URL`, Levi's Rook lazily downloads, verifies SHA-256 (when `VITE_MAIA2_MODEL_SHA256` is pinned), and caches the MIT `.onnx` weights in `levis-rook-packs-v1`; users may also import a local MIT `.onnx` file in Offline Packs.
-- **Excluded Software:** `Maia-3` (`AGPL-3.0`) is **strictly prohibited and unsupported** in Levi's Rook.
+---
+
+## 3. Chess Piece Art & Parlor Visual Assets
+
+- **Crescent-Finial Staunton Pieces (`assets/pieces/crescent-staunton/`, `preview-web/src/components/ChessPiece.tsx`, `apps/android/app/src/main/res/drawable/ic_piece_*.xml`):**
+  - Derived from the **cburnett** SVG chess piece set (`lichess-org/lila`, `https://github.com/lichess-org/lila`) with custom crescent-moon King finials.
+  - Upstream License: `GPL-2.0-or-later` / `CC-BY-SA-4.0` (copyright Colin M.L. Burnett & Lichess contributors).
+- **Offline Typography Specification (`DESIGN.md`):** `Fraunces`, `Inter`, and `JetBrains Mono` (`OFL-1.1`) — system font fallbacks remain active until licensed `.ttf`/`.woff2` binaries are added under `assets/fonts/`.
 
 ---
 
-## 3. Core Runtime Libraries
+## 4. Core Dependencies by Platform Target
 
-### `react` (`19.3.1`) & `react-dom` (`19.3.1`) — `MIT`
-- **Repository:** `https://github.com/facebook/react`
-- **Notice:** Copyright (c) Meta Platforms, Inc. and affiliates. Licensed under the MIT License.
+### Shared Rust Core & Desktop (`crates/` & `apps/desktop/`)
+| Crate / Component | Version | Elected SPDX | Upstream Source |
+| :--- | :--- | :--- | :--- |
+| `shakmaty` | `0.31.0` | `GPL-3.0-or-later` | `https://github.com/niklasf/shakmaty` |
+| `iced` | `0.14.0` | `MIT` | `https://github.com/iced-rs/iced` |
+| `uniffi` | `0.33.0` | `MPL-2.0` | `https://github.com/mozilla/uniffi-rs` |
+| `rusqlite` / `libsqlite3-sys` | `0.41` / `0.39.0` | `MIT` (SQLite Public Domain) | `https://github.com/rusqlite/rusqlite` |
+| `zip` | `9.0.5` | `MIT` | `https://github.com/zip-rs/zip2` |
+| `blake3` | `1.8.9` | `CC0-1.0 OR Apache-2.0` | `https://github.com/BLAKE3-team/BLAKE3` |
+| `sha2` | `0.10` | `MIT OR Apache-2.0` | `https://github.com/RustCrypto/hashes` |
+| `serde` / `serde_json` | `1.0` | `MIT OR Apache-2.0` | `https://github.com/serde-rs/serde` |
 
-### `chess.js` (`1.4.0`) — `BSD-2-Clause`
-- **Repository:** `https://github.com/jhlywa/chess.js`
-- **Notice:** Copyright (c) 2025, Jeff Hlywa (`jhlywa@gmail.com`). All rights reserved. Licensed under the BSD 2-Clause License.
+### Android Shell (`apps/android/`)
+| Component | Version | Elected SPDX | Upstream Source |
+| :--- | :--- | :--- | :--- |
+| Jetpack Compose BOM & UI | `2026.12.00` | `Apache-2.0` | `https://developer.android.com/jetpack/compose` |
+| Material 3 | `1.5.0` | `Apache-2.0` | `https://developer.android.com/jetpack/androidx/releases/compose-material3` |
+| Room (`room-runtime`, `room-ktx`) | `2.7.0` | `Apache-2.0` | `https://developer.android.com/jetpack/androidx/releases/room` |
+| Activity Compose / Lifecycle | `1.11.0` / `2.9.0` | `Apache-2.0` | `https://developer.android.com/jetpack/androidx/releases/activity` |
+| `kotlinx-coroutines-android` | `1.10.2` | `Apache-2.0` | `https://github.com/Kotlin/kotlinx.coroutines` |
+| `onnxruntime-android` | `1.31.1` | `MIT` | `https://github.com/microsoft/onnxruntime` |
 
-### `zod` (`4.6.7`) — `MIT`
-- **Repository:** `https://github.com/colinhacks/zod`
-- **Notice:** Copyright (c) 2025 Colin McDonnell. Licensed under the MIT License.
-
-### `lucide-react` (`0.546.0`) — `ISC`
-- **Repository:** `https://github.com/lucide-icons/lucide`
-- **Notice:** Copyright (c) for portions of Lucide held by Cole Bemis 2013-2023 (MIT). All other copyright held by Lucide Contributors 2025 (ISC).
-
-### `firebase` (`13.5.1`, lazy-loaded only when configured) — `Apache-2.0`
-- **Repository:** `https://github.com/firebase/firebase-js-sdk`
-- **Notice:** Copyright (c) Google LLC. Licensed under the Apache License, Version 2.0 (`https://www.apache.org/licenses/LICENSE-2.0`).
+### Browser App (`preview-web/`)
+| Package | Version | Elected SPDX | Copyright / Repository |
+| :--- | :--- | :--- | :--- |
+| `react` & `react-dom` | `^19.0.1` | `MIT` | Meta Platforms, Inc. — `https://github.com/facebook/react` |
+| `chess.js` | `^1.4.0` | `BSD-2-Clause` | Jeff Hlywa — `https://github.com/jhlywa/chess.js` |
+| `zod` | `^4.6.7` | `MIT` | Colin McDonnell — `https://github.com/colinhacks/zod` |
+| `lucide-react` | `^0.546.0` | `ISC` (`MIT` portions) | Lucide Contributors / Cole Bemis — `https://github.com/lucide-icons/lucide` |
+| `onnxruntime-web` | `^1.31.1` | `MIT` | Microsoft Corporation — `https://github.com/microsoft/onnxruntime` |
+| `maia3-js` | `^0.2.0` | `MIT` | `https://www.npmjs.com/package/maia3-js` |
+| `stockfish` | `19.0.2` | `GPL-3.0` | Stockfish Developers & Chess.com — `https://github.com/nmrugg/stockfish.js` |
+| `vite` / `@vitejs/plugin-react` | `^8.3.0` / `^6.1.1` | `MIT` | Evan You & Vite Contributors — `https://github.com/vitejs/vite` |
+| `tailwindcss` / `@tailwindcss/vite` | `^4.3.3` | `MIT` | Tailwind Labs, Inc. — `https://github.com/tailwindlabs/tailwindcss` |
 
 ---
 
-## 4. Verbatim GNU General Public License Version 3.0 (`GPL-3.0`)
+## 5. Verbatim GNU Affero General Public License v3.0 (`AGPL-3.0-or-later`)
+
+The complete verbatim GNU Affero General Public License v3.0 is stored at [`LICENSE`](LICENSE) in the repository root (`661` lines, `34,523` bytes, fetched from `https://www.gnu.org/licenses/agpl-3.0.txt`).
+
+---
+
+## 6. Verbatim GNU General Public License Version 3.0 (`GPL-3.0`)
 
 ```text
                     GNU GENERAL PUBLIC LICENSE
@@ -242,8 +275,8 @@ for you must do so exclusively on your behalf, under your direction
 and control, on terms that prohibit them from making any copies of
 your copyrighted material outside their relationship with you.
 
-  Conveying under any other circumstances is permitted solely under
-the conditions stated below.  Sublicensing is not allowed; section 10
+  Conveying under any other circumstances is permitted solely under the
+conditions stated below.  Sublicensing is not allowed; section 10
 makes it unnecessary.
 
   3. Protecting Users' Legal Rights From Anti-Circumvention Law.
@@ -278,8 +311,8 @@ and you may offer support or warranty protection for a fee.
   5. Conveying Modified Source Versions.
 
   You may convey a work based on the Program, or the modifications to
-produce it from the Program, in the form of source code under the
-terms of section 4, provided that you also meet all of these conditions:
+produce it from the Program, in the form of source code under the terms
+of section 4, provided that you also meet all of these conditions:
 
     a) The work must carry prominent notices stating that you modified
     it, and giving a relevant date.
@@ -742,5 +775,4 @@ may consider it more useful to permit linking proprietary applications with
 the library.  If this is what you want to do, use the GNU Lesser General
 Public License instead of this License.  But first, please read
 <http://www.gnu.org/philosophy/why-not-lgpl.html>.
-
 ```

@@ -8,6 +8,7 @@ import {
   Download,
   Flag,
   Handshake,
+  Loader2,
   Maximize2,
   Minimize2,
   RotateCcw,
@@ -18,6 +19,7 @@ import { ChessBoard } from '../components/ChessBoard';
 import { ChessPiece } from '../components/ChessPiece';
 import { EvalBar } from '../components/EvalBar';
 import { exportPositionPng } from '../adapters/boardExport';
+import { resolveEffectiveBoardPalette } from '../core/themeTriads';
 import { soundEngine } from '../adapters/sound';
 import {
   adjudicateFlag,
@@ -29,7 +31,7 @@ import {
   formatMoveUci,
   type PlayedMoveRecord,
 } from '../core/chessEngine';
-import { EU_AI_ACT_DISCLOSURE, formatClockMs } from '../core/parlorData';
+import { formatClockMs } from '../core/parlorData';
 import type { ActiveGameRecord, AppSettings } from '../core/storage';
 
 export interface BoardMoveAttempt {
@@ -77,6 +79,7 @@ export function PlayScreen({
   const [showLiveEval, setShowLiveEval] = useState(false);
   const [liveEvalScore, setLiveEvalScore] = useState<{ whiteCp: number; whiteMate: number | null } | null>(null);
   const [maiaState, setMaiaState] = useState<Maia3Snapshot>(() => sharedMaia3.getSnapshot());
+  const [retryNonce, setRetryNonce] = useState(0);
 
   const gameRef = useRef(game);
   gameRef.current = game;
@@ -299,7 +302,8 @@ export function PlayScreen({
           onUpdateGame(nextGame);
         }
       } else {
-        setEngineError(`Engine returned an invalid move (${bestMoveUci}).`);
+        console.error('[PlayScreen] Opponent returned an invalid move:', bestMoveUci);
+        setEngineError("Couldn't make a move right now.");
       }
     };
 
@@ -324,11 +328,8 @@ export function PlayScreen({
           if (controller.signal.aborted) return;
           setEngineThinking(false);
           // Fail closed: never substitute Stockfish 19 when Maia-3 fails.
-          setEngineError(
-            err instanceof Error
-              ? `Maia-3 unavailable: ${err.message}`
-              : 'Maia-3 could not return a move.'
-          );
+          console.error('[PlayScreen] Maia-3 move failed:', err);
+          setEngineError("Couldn't make a move right now.");
         });
 
       return () => {
@@ -347,18 +348,15 @@ export function PlayScreen({
       .catch((err) => {
         if (controller.signal.aborted) return;
         setEngineThinking(false);
-        setEngineError(
-          err instanceof Error
-            ? err.message
-            : 'The chess engine could not return a move.'
-        );
+        console.error('[PlayScreen] Stockfish move failed:', err);
+        setEngineError("Couldn't make a move right now.");
       });
 
     return () => {
       controller.abort();
       sharedStockfish.stopCurrentSearch();
     };
-  }, [game?.id, game?.currentFen, game?.outcome.status, game?.mode, game?.playerColor]);
+  }, [game?.id, game?.currentFen, game?.outcome.status, game?.mode, game?.playerColor, retryNonce]);
 
   // Precision chess clock interval (starts after first move)
   useEffect(() => {
@@ -453,7 +451,7 @@ export function PlayScreen({
           No active match on the board
         </p>
         <p className="max-w-md text-sm text-[var(--color-ivory-muted)]">
-          Choose a parlor opponent, Stockfish Elo, or Pass and Play from Home to sit down at the board.
+          Choose an opponent or Pass and Play from Home to start a game.
         </p>
       </div>
     );
@@ -587,11 +585,17 @@ export function PlayScreen({
     onNotify('PGN exported');
   };
 
+  const effectiveBoardPalette = resolveEffectiveBoardPalette(
+    settings.theme,
+    settings.boardPalette
+  );
+
   const handleExportPng = async () => {
     const success = await exportPositionPng({
       fen: displayedFen,
       orientation: orientation === 'w' ? 'white' : 'black',
-      theme: settings.boardPalette,
+      theme: effectiveBoardPalette,
+      appTheme: settings.theme,
       title: "Levi's Castle",
       subtitle: `vs ${game.opponentLabel} (${game.resultToken})`,
       lastMoveUci: displayedLastMoveUci,
@@ -638,14 +642,16 @@ export function PlayScreen({
               <span className="truncate text-xs font-semibold text-[var(--color-ivory)]">
                 {label}
               </span>
+              {!isPlayer && game.mode !== 'pass_and_play' && (
+                <span className="rounded bg-[var(--color-parlor-elevated)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--color-ivory-subtle)]">
+                  Bot
+                </span>
+              )}
               {!isPlayer && engineThinking && isTurn && (
-                <span className="font-mono-tabular text-[11px] font-medium text-[var(--color-brass-text)]">
-                  {game.mode === 'maia3' && maiaState.progress
-                    ? maiaState.progress.phase === 'fetching'
-                      ? `Loading ${maiaState.progress.percent}%...`
-                      : maiaState.progress.phase === 'verifying'
-                      ? 'Verifying...'
-                      : 'Starting...'
+                <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--color-ivory-muted)]">
+                  <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
+                  {game.mode === 'maia3' && (maiaState.status !== 'ready' || Boolean(maiaState.progress))
+                    ? 'Preparing opponent...'
                     : 'Thinking...'}
                 </span>
               )}
@@ -692,39 +698,6 @@ export function PlayScreen({
         {announcement}
       </div>
 
-      {/* EU AI Act Art. 50 disclosure header */}
-      {game.mode !== 'pass_and_play' && !zenMode && (
-        <div className="lr-bevel-card flex flex-wrap items-center justify-between gap-2 rounded-lg px-3.5 py-2 text-xs text-[var(--color-ivory-muted)]">
-          <span>{EU_AI_ACT_DISCLOSURE}</span>
-          <span className="font-mono-tabular font-semibold text-[var(--color-brass-text)]">
-            {game.mode === 'maia3' ? 'Maia-3 (5M)' : 'Stockfish 19'} · {game.timeControl.label}
-          </span>
-        </div>
-      )}
-
-      {game.mode === 'maia3' && maiaState.progress && (
-        <div
-          role="status"
-          data-testid="maia3-play-progress"
-          className="lr-bevel-card flex flex-col gap-1.5 rounded-lg border border-[var(--color-brass)]/45 px-3.5 py-2.5 text-xs"
-        >
-          <div className="flex items-center justify-between gap-2">
-            <span className="font-medium text-[var(--color-ivory)]">
-              {maiaState.progress.message}
-            </span>
-            <span className="font-mono-tabular text-[var(--color-brass-text)]">
-              {maiaState.progress.percent}%
-            </span>
-          </div>
-          <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--color-parlor-bg)]">
-            <div
-              className="h-full rounded-full bg-[var(--color-brass)] transition-[width] duration-150"
-              style={{ width: `${Math.max(4, maiaState.progress.percent)}%` }}
-            />
-          </div>
-        </div>
-      )}
-
       {engineError && (
         <div
           role="alert"
@@ -736,13 +709,17 @@ export function PlayScreen({
           </div>
           <button
             type="button"
+            data-testid="retry-engine-btn"
             onClick={() => {
               setEngineError(null);
-              onUpdateGame({ ...game, updatedAtIso: new Date().toISOString() });
+              if (game.mode === 'maia3' && sharedMaia3.getSnapshot().status === 'error') {
+                sharedMaia3.cancelLoading();
+              }
+              setRetryNonce((n) => n + 1);
             }}
             className="lr-press rounded-md bg-[var(--color-brass)] px-3 py-1 font-semibold text-[var(--color-brass-ink)]"
           >
-            Retry engine move
+            Try again
           </button>
         </div>
       )}
@@ -765,7 +742,7 @@ export function PlayScreen({
               <ChessBoard
                 fen={displayedFen}
                 orientation={orientation === 'w' ? 'white' : 'black'}
-                theme={settings.boardPalette}
+                theme={effectiveBoardPalette}
                 interactive={interactive}
                 allowedColor={game.mode === 'pass_and_play' ? 'both' : game.playerColor === 'w' ? 'white' : 'black'}
                 showCoordinates={settings.showCoordinates}
@@ -793,7 +770,7 @@ export function PlayScreen({
                     : `Draw — ${game.outcome.reason.replace(/_/g, ' ')} (${game.resultToken})`}
                 </p>
                 <p className="mt-0.5 text-xs text-[var(--color-ivory-subtle)]">
-                  Saved locally to your device automatically.
+                  Game saved to your archive.
                 </p>
               </div>
               <button
@@ -955,7 +932,7 @@ export function PlayScreen({
 
               {movePairs.length === 0 ? (
                 <p className="py-6 text-center text-xs text-[var(--color-ivory-subtle)]">
-                  No moves played yet. Drag a piece or type algebraic notation above.
+                  No moves played yet. Drag a piece or type a move above.
                 </p>
               ) : (
                 <div className="lr-scroll max-h-[290px] overflow-y-auto rounded-lg border border-[var(--color-parlor-border)] bg-[var(--color-parlor-bg)] p-2">

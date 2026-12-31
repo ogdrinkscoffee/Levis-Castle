@@ -344,7 +344,7 @@ export function EloArcGauge({
             fontWeight="600"
             letterSpacing="0.06em"
           >
-            {isMax ? 'UNCAPPED' : `${Math.round(ratio * 100)}% ${engineLabel === 'maia3' ? 'M3' : 'SF'}`}
+            {isMax ? 'MAX' : `${Math.round(ratio * 100)}%`}
           </text>
         )}
       </svg>

@@ -127,10 +127,10 @@ export function HistoryScreen({
     <div className="flex flex-col gap-5" data-testid="history-screen">
       <div>
         <h1 className="font-display text-2xl font-bold text-[var(--color-ivory)]">
-          Game Archive and PGN Tools
+          Game Archive
         </h1>
         <p className="text-sm text-[var(--color-ivory-muted)]">
-          Inspect your locally saved match history, import standard PGN games, and export standard PGN files.
+          Browse your saved games, import PGNs, and export matches.
         </p>
       </div>
 

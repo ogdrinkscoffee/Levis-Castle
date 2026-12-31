@@ -26,7 +26,6 @@ import com.leviscastle.data.core.CoreTimeControlKind
 import com.leviscastle.data.core.PARLOR_BOTS
 import com.leviscastle.data.core.formatEngineBadge
 import com.leviscastle.engine.Maia3PackState
-import com.leviscastle.ui.LegalNotices
 import com.leviscastle.ui.theme.LocalParlorColors
 import com.leviscastle.ui.viewmodel.AppUiState
 import com.leviscastle.ui.viewmodel.PickerTab
@@ -143,7 +142,7 @@ fun MergedEnginePicker(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = "Human-like (Maia-3)",
+                            text = "Human-style (Maia-3)",
                             style = MaterialTheme.typography.bodyMedium,
                             color = colors.fgPrimary,
                         )
@@ -203,22 +202,11 @@ fun MergedEnginePicker(
 
             if (state.maia3State !is Maia3PackState.VerifiedReady) {
                 RecessedWell(modifier = Modifier.fillMaxWidth()) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = "Maia-3 weights locked fail-closed until verified.",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = colors.statusWarnFg,
-                            modifier = Modifier.weight(1f),
-                        )
-                        TactileButton(
-                            label = "Pack Manager",
-                            onClick = onOpenPackManager,
-                        )
-                    }
+                    Text(
+                        text = "Maia-3 is unavailable right now.",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = colors.statusWarnFg,
+                    )
                 }
             }
 
@@ -278,13 +266,6 @@ fun MergedEnginePicker(
                 )
             }
 
-            RecessedWell(modifier = Modifier.fillMaxWidth()) {
-                Text(
-                    text = LegalNotices.EU_AI_ACT_DISCLOSURE,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = colors.fgSecondary,
-                )
-            }
         }
     }
 }

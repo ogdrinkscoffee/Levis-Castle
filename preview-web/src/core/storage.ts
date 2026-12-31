@@ -9,9 +9,17 @@ import {
   type MoveTier,
   type Sm2Card,
 } from './reviewAndTraining';
+import type { StudyCollection } from './studies';
+import {
+  sanitizeBoardPaletteChoice,
+  sanitizeThemeMode,
+  type BoardPalette,
+  type BoardPaletteChoice,
+  type ThemeMode,
+} from './themeTriads';
 
 export type AnimationSpeed = 'normal' | 'fast' | 'instant';
-export type ThemeMode = 'dark' | 'light';
+export type { ThemeMode, BoardPalette, BoardPaletteChoice };
 
 export interface ActiveGameRecord {
   id: string;
@@ -72,17 +80,9 @@ export interface PickerPreferences {
   customIncrementSeconds: number;
 }
 
-export type BoardPalette =
-  | 'walnut'
-  | 'slate'
-  | 'tournament'
-  | 'emerald'
-  | 'ocean'
-  | 'midnight';
-
 export interface AppSettings {
   theme: ThemeMode;
-  boardPalette: BoardPalette;
+  boardPalette: BoardPaletteChoice;
   animationSpeed: AnimationSpeed;
   lowBatteryMode: boolean;
   showCoordinates: boolean;
@@ -106,12 +106,19 @@ export interface OpeningStoreState {
   cards: Record<string, Sm2Card>;
 }
 
+export interface VisionBestScores {
+  find_square: number;
+  square_color: number;
+}
+
 export interface PersistedWorkspace {
   activeGame: ActiveGameRecord | null;
   completedGames: CompletedGameRecord[];
   settings: AppSettings;
   puzzles: PuzzleStoreState;
   openings: OpeningStoreState;
+  studies: StudyCollection[];
+  visionBest: VisionBestScores;
 }
 
 export const WIPE_CONFIRMATION_PHRASE = 'ERASE ALL LOCAL DATA';
@@ -119,7 +126,7 @@ export const WIPE_CONFIRMATION_PHRASE = 'ERASE ALL LOCAL DATA';
 export function defaultSettings(): AppSettings {
   return {
     theme: 'dark',
-    boardPalette: 'walnut',
+    boardPalette: 'match',
     animationSpeed: 'normal',
     lowBatteryMode: false,
     showCoordinates: true,
@@ -155,6 +162,11 @@ export function defaultWorkspace(): PersistedWorkspace {
     openings: {
       lines: [],
       cards: {},
+    },
+    studies: [],
+    visionBest: {
+      find_square: 0,
+      square_color: 0,
     },
   };
 }
@@ -192,6 +204,8 @@ function mergeWithDefaults(raw: Partial<PersistedWorkspace> | null): PersistedWo
     settings: {
       ...base.settings,
       ...(raw.settings ?? {}),
+      theme: sanitizeThemeMode(raw.settings?.theme),
+      boardPalette: sanitizeBoardPaletteChoice(raw.settings?.boardPalette),
       picker: {
         ...base.settings.picker,
         ...(raw.settings?.picker ?? {}),
@@ -204,6 +218,17 @@ function mergeWithDefaults(raw: Partial<PersistedWorkspace> | null): PersistedWo
     openings: {
       ...base.openings,
       ...(raw.openings ?? {}),
+    },
+    studies: Array.isArray(raw.studies) ? raw.studies : [],
+    visionBest: {
+      find_square:
+        typeof raw.visionBest?.find_square === 'number' && Number.isFinite(raw.visionBest.find_square)
+          ? raw.visionBest.find_square
+          : 0,
+      square_color:
+        typeof raw.visionBest?.square_color === 'number' && Number.isFinite(raw.visionBest.square_color)
+          ? raw.visionBest.square_color
+          : 0,
     },
   };
 }

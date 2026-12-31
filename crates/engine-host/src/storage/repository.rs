@@ -326,7 +326,7 @@ impl LocalStore {
         if !quick_check_ok(&conn) {
             return Err(HostError::new(
                 HostErrorCode::DatabaseCorrupt,
-                "The local database appears damaged and should be quarantined before restoring or starting fresh.",
+                "Saved game data needs attention before restoring or starting fresh.",
                 false,
                 "PRAGMA quick_check failed",
             ));
@@ -337,7 +337,7 @@ impl LocalStore {
             .map_err(|_| {
                 HostError::new(
                     HostErrorCode::StorageFailure,
-                    "Could not read the local database schema version.",
+                    "Could not open your saved games.",
                     false,
                     "read user_version failed",
                 )
@@ -352,7 +352,7 @@ impl LocalStore {
             .map_err(|_| {
                 HostError::new(
                     HostErrorCode::SchemaTooNew,
-                    "This database was created by a newer version of Levi's Castle and cannot be opened read-only.",
+                    "This game archive was created by a newer version of Levi's Castle and can't be opened right now.",
                     false,
                     "failed read-only open for newer schema",
                 )
@@ -413,7 +413,7 @@ impl LocalStore {
         .map_err(|_| {
             HostError::new(
                 HostErrorCode::DatabaseCorrupt,
-                "The selected backup file is not a valid SQLite database.",
+                "The selected backup file is not valid.",
                 false,
                 "backup sqlite open failed",
             )
@@ -421,7 +421,7 @@ impl LocalStore {
         if !quick_check_ok(&check_conn) {
             return Err(HostError::new(
                 HostErrorCode::DatabaseCorrupt,
-                "The selected backup file failed its integrity check.",
+                "The selected backup file could not be verified.",
                 false,
                 "backup quick_check failed",
             ));
@@ -457,7 +457,7 @@ impl LocalStore {
             OpenMode::ReadWrite => Ok(()),
             OpenMode::ReadOnlyNewerSchema { .. } => Err(HostError::new(
                 HostErrorCode::SchemaTooNew,
-                "Database is opened read-only because it uses a newer schema version.",
+                "Saved games are read-only because they were created by a newer version.",
                 false,
                 "write rejected in read-only newer-schema mode",
             )),
@@ -605,7 +605,7 @@ impl LocalStore {
         let data_json = serde_json::to_vec_pretty(&all_games).map_err(|_| {
             HostError::new(
                 HostErrorCode::StorageFailure,
-                "Could not serialize games to JSON.",
+                "Could not prepare your games for export.",
                 false,
                 "export data.json failed",
             )
@@ -621,7 +621,7 @@ impl LocalStore {
         let manifest_json = serde_json::to_vec_pretty(&manifest).map_err(|_| {
             HostError::new(
                 HostErrorCode::StorageFailure,
-                "Could not serialize export manifest.",
+                "Could not prepare your games for export.",
                 false,
                 "export manifest.json failed",
             )
@@ -643,7 +643,7 @@ impl LocalStore {
         serde_json::from_slice(&bundle.manifest_json).map_err(|_| {
             HostError::new(
                 HostErrorCode::StorageFailure,
-                "Could not verify the exported manifest.",
+                "Could not finish verifying the export.",
                 false,
                 "manifest round-trip failed",
             )
@@ -656,7 +656,7 @@ impl LocalStore {
         let manifest: ExportManifest = serde_json::from_slice(&bundle.manifest_json).map_err(|_| {
             HostError::new(
                 HostErrorCode::IntegrityCheckFailed,
-                "Export manifest is unreadable or corrupted.",
+                "This backup could not be read.",
                 false,
                 "manifest json parse failed",
             )
@@ -665,7 +665,7 @@ impl LocalStore {
         if sha256_hex(&bundle.games_pgn) != manifest.games_pgn_sha256 {
             return Err(HostError::new(
                 HostErrorCode::IntegrityCheckFailed,
-                "games.pgn checksum does not match manifest.json. Import aborted.",
+                "This backup could not be verified and was not imported.",
                 false,
                 "games.pgn sha256 mismatch",
             ));
@@ -673,7 +673,7 @@ impl LocalStore {
         if sha256_hex(&bundle.data_json) != manifest.data_json_sha256 {
             return Err(HostError::new(
                 HostErrorCode::IntegrityCheckFailed,
-                "data.json checksum does not match manifest.json. Import aborted.",
+                "This backup could not be verified and was not imported.",
                 false,
                 "data.json sha256 mismatch",
             ));
@@ -682,7 +682,7 @@ impl LocalStore {
         let games: Vec<GameRecord> = serde_json::from_slice(&bundle.data_json).map_err(|_| {
             HostError::new(
                 HostErrorCode::InvalidInput,
-                "data.json does not contain a valid game list.",
+                "This backup does not contain a valid game list.",
                 false,
                 "data.json parse failed",
             )

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ExternalLink, FileText, Lock, Scale, ShieldCheck, X } from 'lucide-react';
+import { ExternalLink, FileText, Scale, ShieldCheck, X } from 'lucide-react';
 import {
   MAIA3_JS_SOURCE_URL,
   MAIA3_ONNX_SOURCE_URL,
@@ -7,7 +7,6 @@ import {
   ORT_WEB_SOURCE_URL,
   REPO_SOURCE_URL,
   STOCKFISH_JS_SOURCE_URL,
-  getMaia3PackStatus,
 } from '../core/parlorData';
 
 export interface LicensesModalProps {
@@ -26,30 +25,30 @@ const LIBRARY_NOTICES = [
     source: MAIA3_SOURCE_URL,
   },
   {
-    name: 'cemoss17/maia3-onnx (maia3_5m.onnx, commit 2a82954)',
+    name: 'bqrio/maia3-onnx',
     license: 'AGPL-3.0',
-    scope: 'Dynamic-batch ONNX Runtime export (22,550,022 bytes)',
-    copyright: 'cemoss17 & CSSLab',
+    scope: 'Human-style chess model weights export',
+    copyright: 'bqrio & CSSLab',
     source: MAIA3_ONNX_SOURCE_URL,
   },
   {
     name: 'maia3-js (0.2.0)',
     license: 'MIT',
-    scope: 'Browser & Node Maia-3 inference driver and board history tokenizer',
+    scope: 'Maia-3 chess model helper and board tokenizer',
     copyright: 'Copyright (c) 2026 Cem Unuvar',
     source: MAIA3_JS_SOURCE_URL,
   },
   {
     name: 'onnxruntime-web (1.31.1)',
     license: 'MIT',
-    scope: 'Single-threaded WebAssembly neural inference runtime',
+    scope: 'Neural network runtime library',
     copyright: 'Microsoft Corporation',
     source: ORT_WEB_SOURCE_URL,
   },
   {
     name: 'Stockfish 19 Lite (stockfish@19.0.2 / sf_19)',
     license: 'GPL-3.0',
-    scope: 'Isolated single-threaded WASM UCI Web Worker',
+    scope: 'Chess engine',
     copyright: 'Stockfish Developers & Chess.com (nmrugg/stockfish.js)',
     source: STOCKFISH_JS_SOURCE_URL,
   },
@@ -63,7 +62,7 @@ const LIBRARY_NOTICES = [
   {
     name: 'React & React DOM (19.x)',
     license: 'MIT',
-    scope: 'Browser preview UI runtime',
+    scope: 'User interface library',
     copyright: 'Meta Platforms, Inc. and affiliates',
     source: 'https://github.com/facebook/react',
   },
@@ -88,8 +87,6 @@ export function LicensesModal({ open, onClose }: LicensesModalProps) {
   const [gplText, setGplText] = useState<string | null>(null);
   const [gplLoading, setGplLoading] = useState(false);
   const [gplError, setGplError] = useState<string | null>(null);
-
-  const maia3 = getMaia3PackStatus();
 
   useEffect(() => {
     if (!open) return;
@@ -120,11 +117,8 @@ export function LicensesModal({ open, onClose }: LicensesModalProps) {
       })
       .catch((cause) => {
         if (controller.signal.aborted) return;
-        setGplError(
-          cause instanceof Error
-            ? `Could not load bundled GPL-3.0 text (${cause.message}). Open /licenses/GPL-3.0.txt directly.`
-            : 'Could not load GPL-3.0 license text.'
-        );
+        console.error('[LicensesModal] Failed to load GPL-3.0 text:', cause);
+        setGplError('Could not load the license text right now.');
         setGplLoading(false);
       });
 
@@ -138,7 +132,7 @@ export function LicensesModal({ open, onClose }: LicensesModalProps) {
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-3 sm:p-4"
       role="dialog"
       aria-modal="true"
-      aria-label="Licenses and Third-Party Notices"
+      aria-label="About & Notices"
       data-testid="licenses-modal"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
@@ -149,13 +143,13 @@ export function LicensesModal({ open, onClose }: LicensesModalProps) {
           <div className="flex items-center gap-2">
             <Scale className="h-4 w-4 text-[var(--color-brass)]" aria-hidden="true" />
             <h2 className="font-display text-xl font-semibold text-[var(--color-ivory)]">
-              Licenses and third-party notices
+              About &amp; Notices
             </h2>
           </div>
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close licenses modal"
+            aria-label="Close about and notices"
             className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded text-[var(--color-ivory-muted)] hover:bg-[var(--color-parlor-elevated)] hover:text-[var(--color-ivory)]"
           >
             <X className="h-4 w-4" aria-hidden="true" />
@@ -169,9 +163,9 @@ export function LicensesModal({ open, onClose }: LicensesModalProps) {
         >
           {(
             [
-              { id: 'summary', label: 'Architecture & Sources' },
-              { id: 'gpl3', label: 'GPL-3.0 (Stockfish 19)' },
-              { id: 'libraries', label: 'MIT & BSD Packages' },
+              { id: 'summary', label: 'Overview' },
+              { id: 'gpl3', label: 'GPL-3.0' },
+              { id: 'libraries', label: 'Third-party' },
             ] as const
           ).map((item) => (
             <button
@@ -199,10 +193,8 @@ export function LicensesModal({ open, onClose }: LicensesModalProps) {
                   Levi&apos;s Castle (AGPL-3.0-or-later)
                 </h3>
                 <p className="mt-1">
-                  Levi&apos;s Castle is an offline-first chess desktop and Android application licensed
-                  under GNU AGPL-3.0-or-later. This browser preview stores games, ratings, and
-                  preferences locally inside your browser&apos;s IndexedDB and localStorage without
-                  any external cloud database.
+                  Levi&apos;s Castle is a chess application licensed under GNU AGPL-3.0-or-later.
+                  Games, ratings, and preferences stay saved on your device.
                 </p>
                 <a
                   href={REPO_SOURCE_URL}
@@ -218,7 +210,7 @@ export function LicensesModal({ open, onClose }: LicensesModalProps) {
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h3 className="flex items-center gap-1.5 text-xs font-semibold text-[var(--color-ivory)]">
                     <ShieldCheck className="h-4 w-4 text-[var(--color-emerald-accent)]" aria-hidden="true" />
-                    Stockfish 19 Lite (GPL-3.0)
+                    Stockfish 19 (GPL-3.0)
                   </h3>
                   <button
                     type="button"
@@ -230,10 +222,8 @@ export function LicensesModal({ open, onClose }: LicensesModalProps) {
                   </button>
                 </div>
                 <p className="mt-1.5">
-                  Unmodified{' '}
-                  <code className="font-mono-tabular text-[var(--color-ivory)]">stockfish@19.0.2</code>{' '}
-                  runs inside an isolated classic Web Worker via UCI protocol for real gameplay, hints,
-                  board evaluation, and multi-PV game reviews.
+                  Powered by unmodified Stockfish 19 for chess gameplay, hints, evaluation, and
+                  game reviews.
                 </p>
                 <div className="mt-2.5 flex flex-wrap gap-3 text-[11px]">
                   <a
@@ -257,26 +247,13 @@ export function LicensesModal({ open, onClose }: LicensesModalProps) {
 
               <section className="rounded border border-[var(--color-parlor-border)] bg-[var(--color-parlor-bg)] p-3.5">
                 <h3 className="flex items-center gap-1.5 text-xs font-semibold text-[var(--color-ivory)]">
-                  {maia3.enabled ? (
-                    <ShieldCheck className="h-4 w-4 text-[var(--color-emerald-accent)]" aria-hidden="true" />
-                  ) : (
-                    <Lock className="h-4 w-4 text-[var(--color-brass-text)]" aria-hidden="true" />
-                  )}
-                  Maia-3 (5M) Neural Pack ({maia3.upstreamLicense ?? 'AGPL-3.0'})
+                  <ShieldCheck className="h-4 w-4 text-[var(--color-emerald-accent)]" aria-hidden="true" />
+                  Maia-3 (AGPL-3.0)
                 </h3>
                 <p className="mt-1">
-                  Bundled file: <code className="font-mono-tabular">{maia3.filename}</code> (
-                  {maia3.expectedBytes.toLocaleString()} bytes). Status:{' '}
-                  <strong className="text-[var(--color-ivory)]">
-                    {maia3.enabled ? 'Verified & fail-closed ready' : 'Awaiting verified SHA-256 and license'}
-                  </strong>
-                  . Checksum is verified via SHA-256 before ONNX Runtime Web initializes a session.
+                  Human-style chess opponent model developed by Monroe et al. / CSSLab (University
+                  of Toronto), licensed under AGPL-3.0.
                 </p>
-                {maia3.sha256 && (
-                  <p className="mt-1 break-all font-mono-tabular text-[10.5px] text-[var(--color-ivory-subtle)]">
-                    SHA-256: {maia3.sha256}
-                  </p>
-                )}
                 <div className="mt-2 flex flex-wrap gap-3 text-[11px]">
                   <a
                     href={MAIA3_SOURCE_URL}
@@ -292,7 +269,7 @@ export function LicensesModal({ open, onClose }: LicensesModalProps) {
                     rel="noopener noreferrer"
                     className="inline-flex items-center gap-1 text-[var(--color-brass-text)] underline underline-offset-2"
                   >
-                    cemoss17/maia3-onnx <ExternalLink className="h-3 w-3" />
+                    bqrio/maia3-onnx <ExternalLink className="h-3 w-3" />
                   </a>
                   <a
                     href={MAIA3_JS_SOURCE_URL}

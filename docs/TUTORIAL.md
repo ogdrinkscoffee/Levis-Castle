@@ -241,12 +241,12 @@ Coding agents cannot safely authorize billing, complete browser OAuth, or hold p
 | **5. CLI Auth & CI OIDC** | Run `firebase login` locally; set up Workload Identity Federation / OIDC in CI (avoid static service-account JSON keys). | CI deploy dry-run authenticates without static key files. |
 | **6. Deploy Rules & Indexes** | Run `firebase deploy --only firestore:rules` and `firebase deploy --only firestore:indexes`. Wait a few minutes for rules propagation. | Rules & indexes live; cross-workspace negative test fails. |
 | **7. Backup & Restore Drill** | Enable PITR/backup schedule; run an isolated restore drill into a non-prod DB and log measured RTO/RPO. | Logged in ledger (otherwise stays `Unverified`). |
-| **8. Budget & Alerts** | Configure billing budgets, read/write anomaly alerts, and runtime secrets in `[SECRET_MANAGER]`. | Test alert fires; zero secrets in repo tree. |
+| **8. Budget & Alerts** | Configure billing budgets, read/write anomaly alerts, and runtime secrets in a dedicated secret manager. | Test alert fires; zero secrets in repo tree. |
 
 ### 5.2 General Release Manual Steps (All Apps)
-- **Code Signing & Notarization:** Store Apple Developer ID, Windows Authenticode, or container signing keys inside protected CI environments/HSMs—never on agent sandboxes.
-- **Public Disclosure Contacts:** Populate real `[SECURITY_EMAIL]`, `[PRIVACY_EMAIL]`, `[CONDUCT_EMAIL]`, and optional PGP fingerprint before making the repository public.
-- **Legal & License Sign-Off:** Have `[LEGAL_OWNER]` review Tier-B/C licenses and privacy notices/DPAs before commercial/public launch.
+- **Code Signing & Notarization:** Store Apple Developer ID, Windows Authenticode, or Android signing keys inside protected CI environments/HSMs—never on agent sandboxes.
+- **Public Disclosure Contacts:** Populate real security, privacy, and Code of Conduct emails (`TBD before public release`) before making the repository public.
+- **Legal & License Sign-Off:** Complete formal maintainer review of Tier-B/C licenses and privacy notices prior to public distribution.
 
 ---
 

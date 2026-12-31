@@ -90,7 +90,7 @@ pub fn parse_manifest_fail_closed(json_text: &str) -> Result<ModelManifest, Host
     let manifest: ModelManifest = serde_json::from_str(json_text).map_err(|_| {
         HostError::new(
             HostErrorCode::IntegrityCheckFailed,
-            "The model manifest file is unreadable or malformed.",
+            "Could not load opponent configuration.",
             false,
             "manifest json parse failed",
         )
@@ -98,7 +98,7 @@ pub fn parse_manifest_fail_closed(json_text: &str) -> Result<ModelManifest, Host
     if manifest.policy != "fail-closed" {
         return Err(HostError::new(
             HostErrorCode::IntegrityCheckFailed,
-            "Model manifest policy must be set to fail-closed.",
+            "Could not verify opponent configuration.",
             false,
             "manifest policy not fail-closed",
         ));
@@ -113,7 +113,7 @@ pub fn require_unlocked_model(entry: &ModelManifestEntry) -> Result<&str, HostEr
     if !entry.enabled {
         return Err(HostError::new(
             HostErrorCode::ModelManifestLocked,
-            "Maia-3 weights are locked until the official SHA-256 hash and weight license are verified.",
+            "Maia-3 is unavailable right now.",
             false,
             format!("model {} disabled in manifest", entry.id),
         ));
@@ -121,7 +121,7 @@ pub fn require_unlocked_model(entry: &ModelManifestEntry) -> Result<&str, HostEr
     let sha = entry.sha256.as_deref().ok_or_else(|| {
         HostError::new(
             HostErrorCode::ModelManifestLocked,
-            "Maia-3 weights have no pinned SHA-256 digest and cannot be activated yet.",
+            "Maia-3 is unavailable right now.",
             false,
             format!("model {} missing sha256", entry.id),
         )
@@ -129,7 +129,7 @@ pub fn require_unlocked_model(entry: &ModelManifestEntry) -> Result<&str, HostEr
     if !is_valid_sha256_hex(sha) {
         return Err(HostError::new(
             HostErrorCode::IntegrityCheckFailed,
-            "Model manifest contains an invalid SHA-256 digest format.",
+            "Maia-3 is unavailable right now.",
             false,
             format!("model {} invalid sha256 hex", entry.id),
         ));
@@ -137,7 +137,7 @@ pub fn require_unlocked_model(entry: &ModelManifestEntry) -> Result<&str, HostEr
     if entry.upstream_license.as_deref().unwrap_or("").trim().is_empty() {
         return Err(HostError::new(
             HostErrorCode::ModelManifestLocked,
-            "Model upstream weight license must be verified before activation.",
+            "Maia-3 is unavailable right now.",
             false,
             format!("model {} missing upstream_license", entry.id),
         ));
@@ -244,7 +244,7 @@ pub fn download_pack_resumable(
     let url = entry.source_url.as_deref().ok_or_else(|| {
         HostError::new(
             HostErrorCode::ModelManifestLocked,
-            "No verified download URL is configured for this model pack.",
+            "Couldn't load this opponent right now.",
             false,
             "missing source_url",
         )
@@ -280,7 +280,7 @@ pub fn download_pack_resumable(
                     let _ = fs::remove_file(&part_path);
                     return Err(HostError::new(
                         HostErrorCode::IntegrityCheckFailed,
-                        "Downloaded pack exceeded its expected size and was discarded.",
+                        "Couldn't load this file safely.",
                         false,
                         "download exceeded expected_bytes",
                     ));
@@ -292,7 +292,7 @@ pub fn download_pack_resumable(
                     .map_err(|_| {
                         HostError::new(
                             HostErrorCode::IoFailure,
-                            "Could not open the partial download file.",
+                            "Could not save opponent data.",
                             true,
                             "part open failed",
                         )
@@ -300,7 +300,7 @@ pub fn download_pack_resumable(
                 part_file.write_all(&chunk).map_err(|_| {
                     HostError::new(
                         HostErrorCode::IoFailure,
-                        "Could not write downloaded bytes to disk.",
+                        "Could not save opponent data.",
                         true,
                         "part write failed",
                     )
@@ -308,7 +308,7 @@ pub fn download_pack_resumable(
                 part_file.sync_all().map_err(|_| {
                     HostError::new(
                         HostErrorCode::IoFailure,
-                        "Could not flush downloaded bytes to disk.",
+                        "Could not save opponent data.",
                         true,
                         "part sync_all failed",
                     )
@@ -321,7 +321,7 @@ pub fn download_pack_resumable(
                 if attempt > timeouts.max_transient_retries {
                     return Err(HostError::new(
                         HostErrorCode::DownloadFailed,
-                        "Pack download failed after retries. Check your connection and resume.",
+                        "Couldn't load this opponent right now. Check your connection and try again.",
                         true,
                         "download retries exhausted",
                     ));

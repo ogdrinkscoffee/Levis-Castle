@@ -32,10 +32,10 @@ use chrome::{raised_panel_style, recessed_well_style, tactile_button_style};
 use components::{view_command_palette_modal, view_quarantine_modal, view_wipe_modal};
 use layout::{LayoutSnapshot, ShellRoute};
 use states::render_state_panel;
-use theme::{MIN_TOUCH_TARGET_PX, ParlorTheme};
+use theme::{MIN_TOUCH_TARGET_PX, resolve_palette};
 
 fn view_app(app: &ParlorApp) -> Element<'_, Message> {
-    let pal = app.theme_choice.palette();
+    let pal = resolve_palette(app.theme_choice, app.board_palette);
     let snap = LayoutSnapshot::compute(
         app.window_size.width,
         app.window_size.height,
@@ -112,14 +112,6 @@ fn view_app(app: &ParlorApp) -> Element<'_, Message> {
                     .size(12)
                     .color(pal.fg_secondary)
                     .width(Length::Fill),
-                text(format!(
-                    "tier: {}  |  board: {}px  |  maia3: {:?}",
-                    snap.tier.label(),
-                    board_side as u32,
-                    app.engine.maia_state()
-                ))
-                .size(12)
-                .color(pal.fg_secondary),
             ]
             .spacing(12)
             .align_y(Alignment::Center),
@@ -168,10 +160,7 @@ fn view_header<'a>(
         .color(pal.fg_primary)
         .width(Length::Fill);
 
-    let theme_label = match app.theme_choice {
-        ParlorTheme::Dark => "Parlor Light",
-        ParlorTheme::Light => "Parlor Dark",
-    };
+    let theme_label = format!("Theme: {}", app.theme_choice.label());
 
     let mut actions = row![
         button(text("Commands (Ctrl+K)").size(12))
@@ -307,9 +296,10 @@ fn view_compact_nav<'a>(app: &'a ParlorApp, pal: theme::ParlorPalette) -> Elemen
 }
 
 fn theme_app(app: &ParlorApp) -> Theme {
-    match app.theme_choice {
-        ParlorTheme::Dark => Theme::Dark,
-        ParlorTheme::Light => Theme::Light,
+    if app.theme_choice.is_dark() {
+        Theme::Dark
+    } else {
+        Theme::Light
     }
 }
 

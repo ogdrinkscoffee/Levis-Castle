@@ -121,7 +121,7 @@ impl DesktopEngineCoordinator {
             self.stockfish_state = PackState::Error;
             return Err(HostError::new(
                 HostErrorCode::NotFound,
-                "No executable Stockfish 19 file was found at that path.",
+                "Stockfish could not be found at that location.",
                 false,
                 "user stockfish path missing",
             ));
@@ -156,15 +156,12 @@ impl DesktopEngineCoordinator {
         match &self.manifest_entry {
             Some(entry) => {
                 if entry.enabled && entry.sha256.is_some() {
-                    format!("{} ({} bytes) unlocked.", entry.filename, entry.expected_bytes)
+                    "Maia-3 is ready.".to_owned()
                 } else {
-                    format!(
-                        "{} ({} bytes): locked ({})",
-                        entry.filename, entry.expected_bytes, entry.status
-                    )
+                    "Maia-3 is unavailable right now.".to_owned()
                 }
             }
-            None => "Manifest assets/models/manifest.json could not be loaded (fail-closed).".to_owned(),
+            None => "Maia-3 is unavailable right now.".to_owned(),
         }
     }
 
@@ -177,7 +174,7 @@ impl DesktopEngineCoordinator {
         let entry = self.manifest_entry.clone().ok_or_else(|| {
             HostError::new(
                 HostErrorCode::ModelManifestLocked,
-                "Model manifest is unavailable; Maia-3 import remains locked.",
+                "Maia-3 is unavailable right now.",
                 false,
                 "missing manifest entry",
             )
@@ -219,7 +216,7 @@ impl DesktopEngineCoordinator {
                 } else {
                     return Err(HostError::new(
                         HostErrorCode::ModelManifestLocked,
-                        "Maia-3 weights are locked until the official SHA-256 hash and license are verified.",
+                        "Maia-3 is unavailable right now.",
                         false,
                         "manifest entry missing",
                     ));
@@ -227,7 +224,7 @@ impl DesktopEngineCoordinator {
                 if self.maia_state != PackState::Ready {
                     return Err(HostError::new(
                         HostErrorCode::NotFound,
-                        "Maia-3 ONNX weights are not installed. Open Settings -> Pack Manager.",
+                        "Maia-3 is unavailable right now.",
                         false,
                         "maia3 not ready",
                     ));
@@ -240,7 +237,7 @@ impl DesktopEngineCoordinator {
                 } else {
                     Err(HostError::new(
                         HostErrorCode::NotFound,
-                        "Stockfish 19 binary is not configured. Add its path in Settings -> Pack Manager.",
+                        "Stockfish is unavailable right now.",
                         false,
                         "stockfish binary not installed",
                     ))
@@ -260,7 +257,7 @@ impl DesktopEngineCoordinator {
         match engine {
             EngineKind::Maia3 => Err(HostError::new(
                 HostErrorCode::ModelManifestLocked,
-                "Maia-3 Chessformer inference awaits verified checkpoint activation (no silent Stockfish fallback).",
+                "Maia-3 is unavailable right now.",
                 false,
                 "maia3 inference fail-closed",
             )),
@@ -471,7 +468,7 @@ fn load_maia3_manifest_entry(path: &Path) -> Result<ModelManifestEntry, HostErro
     let raw = fs::read_to_string(path).map_err(|_| {
         HostError::new(
             HostErrorCode::NotFound,
-            "Could not read assets/models/manifest.json.",
+            "Could not load opponent configuration.",
             false,
             "manifest read failed",
         )
@@ -480,7 +477,7 @@ fn load_maia3_manifest_entry(path: &Path) -> Result<ModelManifestEntry, HostErro
     parsed.models.into_iter().next().ok_or_else(|| {
         HostError::new(
             HostErrorCode::ModelManifestLocked,
-            "No model entry found in assets/models/manifest.json.",
+            "Could not load opponent configuration.",
             false,
             "empty models list",
         )

@@ -59,10 +59,10 @@ export function StatsScreen({
     <div className="flex flex-col gap-5" data-testid="stats-screen">
       <div>
         <h1 className="font-display text-2xl font-bold text-[var(--color-ivory)]">
-          Local Stats Dashboard
+          Statistics
         </h1>
         <p className="text-sm text-[var(--color-ivory-muted)]">
-          Calculated locally from your saved games, reviews, puzzles, and opening practice.
+          Based on your saved games, reviews, puzzles, and opening practice.
         </p>
       </div>
 

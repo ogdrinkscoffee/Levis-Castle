@@ -685,7 +685,7 @@ export function ChessBoard({
                 onPointerDown={(e) => handleSquarePointerDown(e, cell.square, cell.piece)}
                 onKeyDown={(e) => handleSquareKeyDown(e, cell.square)}
                 onFocus={() => setFocusedSquare(cell.square)}
-                className={`relative flex aspect-square items-center justify-center p-0 transition-[filter] duration-100 focus-visible:z-20 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#C89B4B] ${
+                className={`relative flex aspect-square items-center justify-center p-0 transition-[filter] duration-100 focus-visible:z-20 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--color-brass)] ${
                   canInteractTurn && isOwnPiece(cell.piece) ? 'touch-none' : ''
                 }`}
                 style={{ backgroundColor: bg }}
@@ -695,8 +695,8 @@ export function ChessBoard({
                     className="pointer-events-none absolute inset-0"
                     style={{
                       backgroundColor: isLight
-                        ? 'rgba(200, 155, 75, 0.42)'
-                        : 'rgba(200, 155, 75, 0.36)',
+                        ? 'var(--lr-board-last-light, rgba(200, 155, 75, 0.42))'
+                        : 'var(--lr-board-last-dark, rgba(200, 155, 75, 0.36))',
                     }}
                   />
                 )}
@@ -717,8 +717,11 @@ export function ChessBoard({
 
                 {isSelected && (
                   <span
-                    className="pointer-events-none absolute inset-0 ring-2 ring-inset ring-[#C89B4B]"
-                    style={{ backgroundColor: 'rgba(200, 155, 75, 0.46)' }}
+                    className="pointer-events-none absolute inset-0"
+                    style={{
+                      backgroundColor: 'var(--lr-board-sel, rgba(200, 155, 75, 0.46))',
+                      boxShadow: 'inset 0 0 0 2px var(--lr-board-sel-ring, #C89B4B)',
+                    }}
                   />
                 )}
 
@@ -789,10 +792,24 @@ export function ChessBoard({
                 )}
 
                 {isTarget && !cell.piece && (
-                  <span className="pointer-events-none relative z-10 h-[28%] w-[28%] rounded-full bg-black/26" />
+                  <span
+                    className="pointer-events-none relative z-10 h-[28%] w-[28%] rounded-full"
+                    style={{
+                      backgroundColor: isLight
+                        ? 'var(--lr-board-dot-light, rgba(28, 22, 17, 0.30))'
+                        : 'var(--lr-board-dot-dark, rgba(246, 240, 230, 0.36))',
+                    }}
+                  />
                 )}
                 {isTarget && cell.piece && (
-                  <span className="pointer-events-none absolute inset-[6%] z-10 rounded-full border-[3.5px] border-black/32 sm:border-[4.5px]" />
+                  <span
+                    className="pointer-events-none absolute inset-[6%] z-10 rounded-full border-[3.5px] sm:border-[4.5px]"
+                    style={{
+                      borderColor: isLight
+                        ? 'var(--lr-board-ring-light, rgba(28, 22, 17, 0.36))'
+                        : 'var(--lr-board-ring-dark, rgba(246, 240, 230, 0.42))',
+                    }}
+                  />
                 )}
               </button>
             );

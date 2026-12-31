@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { DEFAULT_POSITION } from 'chess.js';
 import {
   BarChart3,
+  BookMarked,
   ChevronDown,
   Command,
   Grid,
@@ -15,7 +16,6 @@ import {
   Settings,
   Sun,
   Trophy,
-  X,
 } from 'lucide-react';
 import { CastleEmblem } from './components/CastleEmblem';
 import { CommandPalette, type CommandPaletteAction } from './components/CommandPalette';
@@ -37,6 +37,12 @@ import {
   type GameReviewSummary,
   type PersistedWorkspace,
 } from './core/storage';
+import {
+  THEME_TRIADS,
+  getThemeTriad,
+  nextThemeMode,
+  resolveEffectiveBoardPalette,
+} from './core/themeTriads';
 import { sharedMaia3 } from './engine/maia3WorkerClient';
 import { sharedStockfish, type EngineStatusSnapshot } from './engine/stockfishWorkerClient';
 import { BoardEditorScreen } from './screens/BoardEditorScreen';
@@ -46,7 +52,9 @@ import { PlayScreen } from './screens/PlayScreen';
 import { ReviewScreen } from './screens/ReviewScreen';
 import { SettingsScreen } from './screens/SettingsScreen';
 import { StatsScreen } from './screens/StatsScreen';
+import { StudiesScreen } from './screens/StudiesScreen';
 import { TrainingScreen } from './screens/TrainingScreen';
+import { addStudyChapter, createStudyCollection } from './core/studies';
 
 interface NavItem {
   id: NavRoute;
@@ -60,12 +68,12 @@ const PRIMARY_NAV_ITEMS: readonly NavItem[] = [
   { id: 'review', label: 'Review', icon: BarChart3 },
   { id: 'history', label: 'Archive', icon: History },
   { id: 'training', label: 'Puzzles', icon: Puzzle },
+  { id: 'studies', label: 'Studies', icon: BookMarked },
   { id: 'editor', label: 'Board', icon: Grid },
   { id: 'stats', label: 'Stats', icon: Trophy },
-  { id: 'settings', label: 'Settings', icon: Settings },
 ];
 
-const MORE_DESKTOP_IDS: readonly NavRoute[] = ['history', 'stats', 'settings'];
+const MORE_DESKTOP_IDS: readonly NavRoute[] = ['studies', 'history', 'stats'];
 
 const MOBILE_BOTTOM_TABS: readonly { id: NavRoute | 'tools'; label: string; icon: typeof Home }[] = [
   { id: 'home', label: 'Home', icon: Home },
@@ -131,8 +139,37 @@ export default function App() {
       // URL params unavailable in sandboxed frame
     }
 
+    // Silently preload and pre-warm Maia-3 once initial UI paint settles.
+    let idleId: number | null = null;
+    let fallbackTimer: number | null = null;
+    const schedulePreload = () => {
+      const win = window as Window & {
+        requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+        cancelIdleCallback?: (id: number) => void;
+      };
+      if (typeof win.requestIdleCallback === 'function') {
+        idleId = win.requestIdleCallback(() => {
+          idleId = null;
+          sharedMaia3.preloadInBackground();
+        }, { timeout: 2000 });
+      } else {
+        fallbackTimer = window.setTimeout(() => {
+          fallbackTimer = null;
+          sharedMaia3.preloadInBackground();
+        }, 600);
+      }
+    };
+    schedulePreload();
+
     return () => {
       active = false;
+      const win = window as Window & { cancelIdleCallback?: (id: number) => void };
+      if (idleId !== null && typeof win.cancelIdleCallback === 'function') {
+        win.cancelIdleCallback(idleId);
+      }
+      if (fallbackTimer !== null) {
+        window.clearTimeout(fallbackTimer);
+      }
       unsub();
       sharedMaia3.dispose();
     };
@@ -169,8 +206,9 @@ export default function App() {
   useEffect(() => {
     if (!hydrated) return;
     const timer = window.setTimeout(() => {
-      void saveWorkspace(workspace).catch(() => {
-        notify('Warning: storage write failed');
+      void saveWorkspace(workspace).catch((err) => {
+        console.error('[storage] Failed to save workspace:', err);
+        notify("Couldn't save your changes.");
       });
     }, 60);
     return () => window.clearTimeout(timer);
@@ -179,7 +217,9 @@ export default function App() {
   // Apply Parlor theme and motion dataset attributes to <html>
   useEffect(() => {
     const root = document.documentElement;
-    if (workspace.settings.theme === 'dark') {
+    const triad = getThemeTriad(workspace.settings.theme);
+    root.setAttribute('data-theme', workspace.settings.theme);
+    if (triad.isDark) {
       root.classList.add('dark');
     } else {
       root.classList.remove('dark');
@@ -328,14 +368,15 @@ export default function App() {
   const commandActions: CommandPaletteAction[] = useMemo(
     () => [
       { id: 'nav-home', label: 'Go to Home', group: 'Navigation', shortcut: 'H', onSelect: () => setRoute('home') },
-      { id: 'nav-play', label: 'Go to Play Studio', group: 'Navigation', shortcut: 'P', onSelect: () => setRoute('play') },
+      { id: 'nav-play', label: 'Go to Play', group: 'Navigation', shortcut: 'P', onSelect: () => setRoute('play') },
       { id: 'nav-review', label: 'Go to Game Review', group: 'Navigation', shortcut: 'R', onSelect: () => setRoute('review') },
-      { id: 'nav-history', label: 'Go to Game Archive', group: 'Navigation', onSelect: () => setRoute('history') },
-      { id: 'nav-training', label: 'Go to Rated Puzzles & Openings', group: 'Navigation', onSelect: () => setRoute('training') },
+      { id: 'nav-history', label: 'Go to Archive', group: 'Navigation', onSelect: () => setRoute('history') },
+      { id: 'nav-training', label: 'Go to Puzzles & Drills', group: 'Navigation', onSelect: () => setRoute('training') },
+      { id: 'nav-studies', label: 'Go to Studies & Bookmarks', group: 'Navigation', shortcut: 'S', onSelect: () => setRoute('studies') },
       { id: 'nav-editor', label: 'Go to Board Editor', group: 'Navigation', onSelect: () => setRoute('editor') },
-      { id: 'nav-stats', label: 'Go to Stats Dashboard', group: 'Navigation', onSelect: () => setRoute('stats') },
+      { id: 'nav-stats', label: 'Go to Stats', group: 'Navigation', onSelect: () => setRoute('stats') },
       { id: 'nav-settings', label: 'Go to Settings', group: 'Navigation', onSelect: () => setRoute('settings') },
-      { id: 'act-licenses', label: 'View Licenses & Legal Notices', group: 'Legal', onSelect: () => setLicensesOpen(true) },
+      { id: 'act-licenses', label: 'About & Notices', group: 'About', onSelect: () => setLicensesOpen(true) },
       {
         id: 'act-flip',
         label: 'Flip chessboard orientation',
@@ -357,18 +398,42 @@ export default function App() {
         },
       },
       {
-        id: 'act-theme',
-        label: `Switch to ${workspace.settings.theme === 'dark' ? 'Parlor Light' : 'Parlor Dark'}`,
+        id: 'act-theme-cycle',
+        label: `Cycle Parlor theme (next: ${getThemeTriad(nextThemeMode(workspace.settings.theme)).label})`,
         group: 'Theme',
         shortcut: 'T',
-        onSelect: () =>
+        onSelect: () => {
+          const next = nextThemeMode(workspace.settings.theme);
           setWorkspace((prev) => ({
             ...prev,
-            settings: {
-              ...prev.settings,
-              theme: prev.settings.theme === 'dark' ? 'light' : 'dark',
-            },
-          })),
+            settings: { ...prev.settings, theme: next },
+          }));
+          notify(`Switched to ${getThemeTriad(next).label}`);
+        },
+      },
+      ...THEME_TRIADS.map((triad) => ({
+        id: `app-theme-${triad.id}`,
+        label: `Theme: ${triad.label}`,
+        group: 'Theme',
+        onSelect: () => {
+          setWorkspace((prev) => ({
+            ...prev,
+            settings: { ...prev.settings, theme: triad.id },
+          }));
+          notify(`Switched to ${triad.label}`);
+        },
+      })),
+      {
+        id: 'board-match-theme',
+        label: 'Board Palette: Match theme',
+        group: 'Board Theme',
+        onSelect: () => {
+          setWorkspace((prev) => ({
+            ...prev,
+            settings: { ...prev.settings, boardPalette: 'match' },
+          }));
+          notify('Board paired with theme');
+        },
       },
       ...BOARD_THEMES.map((theme) => ({
         id: `theme-${theme.id}`,
@@ -426,42 +491,27 @@ export default function App() {
     });
   };
 
+  const handleSaveToStudy = useCallback(
+    (payload: { title: string; fen: string; notes: string; linkedGameId?: string }) => {
+      setWorkspace((prev) => {
+        const existing = prev.studies[0];
+        if (!existing) {
+          const created = addStudyChapter(createStudyCollection('Saved Positions'), payload);
+          return { ...prev, studies: [created] };
+        }
+        const updated = addStudyChapter(existing, payload);
+        return {
+          ...prev,
+          studies: prev.studies.map((s) => (s.id === existing.id ? updated : s)),
+        };
+      });
+      notify('Bookmarked to study');
+    },
+    [notify]
+  );
+
   return (
     <div className="flex min-h-dvh flex-col overflow-x-clip parlor-canvas">
-      {/* Removable AI Studio Browser Preview banner (normal flow, shrink-0) */}
-      {!zenMode && !workspace.settings.previewBannerDismissed && (
-        <div className="shrink-0 flex items-start justify-between gap-2 border-b border-[var(--color-parlor-border)] bg-[var(--color-parlor-shell)] px-4 py-2 text-xs sm:items-center">
-          <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-[var(--color-ivory-muted)]">
-            <span className="font-semibold text-[var(--color-brass-text)]">
-              AI Studio Browser Preview
-            </span>
-            <span>
-              Matches and settings stay saved privately in your browser.
-            </span>
-            <button
-              type="button"
-              onClick={() => setLicensesOpen(true)}
-              className="font-medium text-[var(--color-ivory)] underline hover:text-[var(--color-brass)]"
-            >
-              Open-source notices
-            </button>
-          </div>
-          <button
-            type="button"
-            aria-label="Dismiss browser preview banner"
-            onClick={() =>
-              setWorkspace((prev) => ({
-                ...prev,
-                settings: { ...prev.settings, previewBannerDismissed: true },
-              }))
-            }
-            className="flex h-7 w-7 shrink-0 items-center justify-center rounded text-[var(--color-ivory-muted)] hover:text-[var(--color-ivory)]"
-          >
-            <X className="h-3.5 w-3.5" />
-          </button>
-        </div>
-      )}
-
       {/* Single-Row Top Header (Desktop and Mobile <= 52px on mobile) */}
       {!zenMode && (
         <header className="sticky top-0 z-30 shrink-0 border-b border-[var(--color-parlor-border)] bg-[var(--color-parlor-shell)]/95 backdrop-blur-sm">
@@ -556,7 +606,7 @@ export default function App() {
               </div>
             </nav>
 
-            {/* Utility actions: Command Palette, Theme, Licenses */}
+            {/* Utility actions: Command Palette, Theme, Notices, Settings */}
             <div className="flex shrink-0 items-center gap-1.5">
               <button
                 type="button"
@@ -570,33 +620,50 @@ export default function App() {
 
               <button
                 type="button"
-                aria-label="View legal notices and licenses"
-                onClick={() => setLicensesOpen(true)}
+                data-testid="header-theme-cycle"
+                aria-label={`Cycle theme (current: ${getThemeTriad(workspace.settings.theme).label}; next: ${getThemeTriad(nextThemeMode(workspace.settings.theme)).label})`}
+                title={`Theme: ${getThemeTriad(workspace.settings.theme).label}`}
+                onClick={() => {
+                  const next = nextThemeMode(workspace.settings.theme);
+                  setWorkspace((prev) => ({
+                    ...prev,
+                    settings: { ...prev.settings, theme: next },
+                  }));
+                  notify(`Switched to ${getThemeTriad(next).label}`);
+                }}
                 className="lr-press flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[var(--color-parlor-border-strong)] bg-[var(--color-parlor-surface)] text-[var(--color-ivory)] hover:border-[var(--color-brass)]"
-                title="Licenses and Legal Notices"
+              >
+                {getThemeTriad(workspace.settings.theme).isDark ? (
+                  <Sun className="h-4 w-4 shrink-0" aria-hidden="true" />
+                ) : (
+                  <Moon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                )}
+              </button>
+
+              <button
+                type="button"
+                data-testid="header-notices-btn"
+                aria-label="About and notices"
+                title="About and notices"
+                onClick={() => setLicensesOpen(true)}
+                className="lr-press flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[var(--color-parlor-border-strong)] bg-[var(--color-parlor-surface)] text-[var(--color-ivory-muted)] hover:border-[var(--color-brass)] hover:text-[var(--color-ivory)]"
               >
                 <Scale className="h-4 w-4 shrink-0" aria-hidden="true" />
               </button>
 
               <button
                 type="button"
-                aria-label={`Switch to ${workspace.settings.theme === 'dark' ? 'Parlor Light' : 'Parlor Dark'} theme`}
-                onClick={() =>
-                  setWorkspace((prev) => ({
-                    ...prev,
-                    settings: {
-                      ...prev.settings,
-                      theme: prev.settings.theme === 'dark' ? 'light' : 'dark',
-                    },
-                  }))
-                }
-                className="lr-press flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[var(--color-parlor-border-strong)] bg-[var(--color-parlor-surface)] text-[var(--color-ivory)] hover:border-[var(--color-brass)]"
+                data-testid="header-settings-btn"
+                aria-label="Settings"
+                title="Settings"
+                onClick={() => setRoute('settings')}
+                className={`lr-press flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border transition-colors ${
+                  route === 'settings'
+                    ? 'border-[var(--color-brass)] bg-[var(--color-brass)] text-[var(--color-brass-ink)]'
+                    : 'border-[var(--color-parlor-border-strong)] bg-[var(--color-parlor-surface)] text-[var(--color-ivory-muted)] hover:border-[var(--color-brass)] hover:text-[var(--color-ivory)]'
+                }`}
               >
-                {workspace.settings.theme === 'dark' ? (
-                  <Sun className="h-4 w-4 shrink-0" aria-hidden="true" />
-                ) : (
-                  <Moon className="h-4 w-4 shrink-0" aria-hidden="true" />
-                )}
+                <Settings className="h-4 w-4 shrink-0" aria-hidden="true" />
               </button>
             </div>
           </div>
@@ -656,13 +723,18 @@ export default function App() {
             selectedGameId={selectedReviewGameId}
             initialCustomFen={customAnalyzeFen}
             reviewDepth={workspace.settings.stockfishReviewDepth}
-            boardPalette={workspace.settings.boardPalette}
+            boardPalette={resolveEffectiveBoardPalette(
+              workspace.settings.theme,
+              workspace.settings.boardPalette
+            )}
+            appTheme={workspace.settings.theme}
             onSelectGame={(id) => {
               setCustomAnalyzeFen(null);
               setSelectedReviewGameId(id);
             }}
             onSaveReviewSummary={handleSaveReviewSummary}
             onPlayFromFen={handlePlayFromFen}
+            onSaveToStudy={handleSaveToStudy}
             onNotify={notify}
           />
         )}
@@ -690,20 +762,51 @@ export default function App() {
           <TrainingScreen
             puzzleState={workspace.puzzles}
             openingState={workspace.openings}
-            boardPalette={workspace.settings.boardPalette}
+            visionBest={workspace.visionBest}
+            lowBatteryMode={workspace.settings.lowBatteryMode}
+            boardPalette={resolveEffectiveBoardPalette(
+              workspace.settings.theme,
+              workspace.settings.boardPalette
+            )}
             onUpdatePuzzles={(puzzles) =>
               setWorkspace((prev) => ({ ...prev, puzzles }))
             }
             onUpdateOpenings={(openings) =>
               setWorkspace((prev) => ({ ...prev, openings }))
             }
+            onUpdateVisionBest={(visionBest) =>
+              setWorkspace((prev) => ({ ...prev, visionBest }))
+            }
+            onNotify={notify}
+          />
+        )}
+
+        {route === 'studies' && (
+          <StudiesScreen
+            studies={workspace.studies}
+            boardPalette={resolveEffectiveBoardPalette(
+              workspace.settings.theme,
+              workspace.settings.boardPalette
+            )}
+            onUpdateStudies={(studies) =>
+              setWorkspace((prev) => ({ ...prev, studies }))
+            }
+            onOpenInReview={(fen) => {
+              setCustomAnalyzeFen(fen);
+              setRoute('review');
+            }}
+            onPlayFromFen={handlePlayFromFen}
             onNotify={notify}
           />
         )}
 
         {route === 'editor' && (
           <BoardEditorScreen
-            boardPalette={workspace.settings.boardPalette}
+            boardPalette={resolveEffectiveBoardPalette(
+              workspace.settings.theme,
+              workspace.settings.boardPalette
+            )}
+            appTheme={workspace.settings.theme}
             onPlayFromFen={handlePlayFromFen}
             onAnalyzeFen={(fen) => {
               setCustomAnalyzeFen(fen);
@@ -731,7 +834,7 @@ export default function App() {
               setWorkspace(reset);
               setSelectedReviewGameId(null);
               setCustomAnalyzeFen(null);
-              notify('Local data erased');
+              notify('Game data reset');
             }}
             onNotify={notify}
           />
@@ -786,6 +889,21 @@ export default function App() {
             type="button"
             onClick={() => {
               setMobileToolsOpen(false);
+              setRoute('studies');
+            }}
+            className="lr-bevel-card lr-press flex items-center gap-2.5 rounded-lg p-3 text-left"
+          >
+            <BookMarked className="h-4 w-4 text-[var(--color-brass-text)]" />
+            <div>
+              <p className="text-xs font-semibold text-[var(--color-ivory)]">Studies</p>
+              <p className="text-[10px] text-[var(--color-ivory-subtle)]">Saved positions</p>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setMobileToolsOpen(false);
               setRoute('editor');
             }}
             className="lr-bevel-card lr-press flex items-center gap-2.5 rounded-lg p-3 text-left"
@@ -793,7 +911,7 @@ export default function App() {
             <Grid className="h-4 w-4 text-[var(--color-brass-text)]" />
             <div>
               <p className="text-xs font-semibold text-[var(--color-ivory)]">Board Editor</p>
-              <p className="text-[10px] text-[var(--color-ivory-subtle)]">Compose FEN</p>
+              <p className="text-[10px] text-[var(--color-ivory-subtle)]">Set up positions</p>
             </div>
           </button>
 
@@ -838,7 +956,7 @@ export default function App() {
             <Settings className="h-4 w-4 text-[var(--color-brass-text)]" />
             <div>
               <p className="text-xs font-semibold text-[var(--color-ivory)]">Settings</p>
-              <p className="text-[10px] text-[var(--color-ivory-subtle)]">Packs & legal</p>
+              <p className="text-[10px] text-[var(--color-ivory-subtle)]">Theme &amp; preferences</p>
             </div>
           </button>
 
@@ -852,8 +970,8 @@ export default function App() {
           >
             <Scale className="h-4 w-4 text-[var(--color-brass-text)]" />
             <div>
-              <p className="text-xs font-semibold text-[var(--color-ivory)]">Licenses and Legal Notices</p>
-              <p className="text-[10px] text-[var(--color-ivory-subtle)]">AGPL-3.0, Stockfish GPL-3.0, third-party</p>
+              <p className="text-xs font-semibold text-[var(--color-ivory)]">About &amp; Notices</p>
+              <p className="text-[10px] text-[var(--color-ivory-subtle)]">Credits and licenses</p>
             </div>
           </button>
         </div>

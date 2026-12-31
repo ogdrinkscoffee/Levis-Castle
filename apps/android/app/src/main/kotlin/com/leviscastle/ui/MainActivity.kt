@@ -31,6 +31,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
@@ -63,6 +66,8 @@ import com.leviscastle.ui.screens.PuzzlesPanel
 import com.leviscastle.ui.screens.ReviewPanel
 import com.leviscastle.ui.screens.SettingsPanel
 import com.leviscastle.ui.screens.StatsPanel
+import com.leviscastle.ui.screens.TabletopClockScreen
+import com.leviscastle.system.QuickResumeTileService
 import com.leviscastle.ui.theme.LevisCastleTheme
 import com.leviscastle.ui.theme.LocalParlorColors
 import com.leviscastle.ui.theme.ParlorThemeMode
@@ -87,21 +92,40 @@ class MainActivity : ComponentActivity() {
         val factory = LevisCastleViewModel.Factory(application, this)
         val viewModel = ViewModelProvider(this, factory)[LevisCastleViewModel::class.java]
 
+        val initialQuickRoute = intent?.getStringExtra(QuickResumeTileService.EXTRA_QUICK_ROUTE)
+
         setContent {
             val state by viewModel.uiState.collectAsState()
 
-            LevisCastleTheme(mode = state.themeMode) {
-                LevisCastleRootScreen(viewModel = viewModel)
+            LevisCastleTheme(
+                mode = state.themeMode,
+                boardPalette = state.boardPalette,
+            ) {
+                LevisCastleRootScreen(
+                    viewModel = viewModel,
+                    initialQuickRoute = initialQuickRoute,
+                )
             }
         }
     }
 }
 
 @Composable
-private fun LevisCastleRootScreen(viewModel: LevisCastleViewModel) {
+private fun LevisCastleRootScreen(
+    viewModel: LevisCastleViewModel,
+    initialQuickRoute: String? = null,
+) {
     val state by viewModel.uiState.collectAsState()
     val colors = LocalParlorColors.current
     val context = LocalContext.current
+    var showTabletopClock by remember { mutableStateOf(initialQuickRoute == "clock") }
+
+    LaunchedEffect(initialQuickRoute) {
+        when (initialQuickRoute) {
+            "play" -> viewModel.navigate(AppRoute.Play)
+            "puzzles" -> viewModel.navigate(AppRoute.Puzzles)
+        }
+    }
 
     // SAF Activity Result Launchers (zero broad external storage permissions).
     val importPgnLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -148,6 +172,11 @@ private fun LevisCastleRootScreen(viewModel: LevisCastleViewModel) {
 
     val motion = state.motionPreferences()
 
+    if (showTabletopClock) {
+        TabletopClockScreen(onExit = { showTabletopClock = false })
+        return
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -185,11 +214,15 @@ private fun LevisCastleRootScreen(viewModel: LevisCastleViewModel) {
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             TactileButton(
+                                label = "Clock",
+                                onClick = { showTabletopClock = true },
+                            )
+                            TactileButton(
                                 label = "Actions",
                                 onClick = { viewModel.toggleQuickAction(true) },
                             )
                             TactileButton(
-                                label = if (state.themeMode == ParlorThemeMode.Dark) "Light" else "Dark",
+                                label = "Theme: ${state.themeMode.displayName}",
                                 onClick = viewModel::toggleTheme,
                             )
                             TactileButton(
@@ -326,7 +359,8 @@ private fun LevisCastleRootScreen(viewModel: LevisCastleViewModel) {
                             )
                             AppRoute.Settings -> SettingsPanel(
                                 state = state,
-                                onToggleTheme = viewModel::toggleTheme,
+                                onSelectTheme = viewModel::selectTheme,
+                                onSelectBoardPalette = viewModel::selectBoardPalette,
                                 onCycleSpeed = viewModel::cycleAnimationSpeed,
                                 onToggleLowBattery = viewModel::toggleLowBatteryMode,
                                 onSetResourceCaps = viewModel::setEngineResourceCaps,
@@ -413,12 +447,14 @@ private fun LevisCastleRootScreen(viewModel: LevisCastleViewModel) {
                 }
             }
 
-            RecessedWell(modifier = Modifier.fillMaxWidth()) {
-                Text(
-                    text = state.toastMessage,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = colors.fgSecondary,
-                )
+            if (state.toastMessage.isNotBlank()) {
+                RecessedWell(modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        text = state.toastMessage,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = colors.fgSecondary,
+                    )
+                }
             }
         }
 

@@ -4,6 +4,7 @@ import android.app.Application
 import android.net.Uri
 import android.os.Bundle
 import android.os.PowerManager
+import android.util.Log
 import androidx.lifecycle.AbstractSavedStateViewModelFactory
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.SavedStateHandle
@@ -37,6 +38,7 @@ import com.leviscastle.engine.Maia3PackState
 import com.leviscastle.ui.components.WorkspaceUiState
 import com.leviscastle.ui.components.initialShellBoard
 import com.leviscastle.ui.theme.AnimationSpeed
+import com.leviscastle.ui.theme.BoardPaletteChoice
 import com.leviscastle.ui.theme.MotionPreferences
 import com.leviscastle.ui.theme.ParlorThemeMode
 import java.util.UUID
@@ -144,12 +146,12 @@ class LevisCastleViewModel(
                         it.copy(
                             maia3State = maiaState,
                             quarantineRecoveryVisible = true,
-                            quarantineSummary = openResult.reason,
+                            quarantineSummary = "Saved game data could not be read safely.",
                             quarantineHasBackup = openResult.hasBackup,
                             workspaceBanner = WorkspaceUiState.QuarantineRecovery(
-                                "Moved unreadable database (${openResult.quarantinedPathName}) aside safely.",
+                                "Saved game data could not be read safely.",
                             ),
-                            toastMessage = "Database quarantined for safety. Choose Restore Backup or Start Fresh.",
+                            toastMessage = "Saved game data needs attention. Choose Restore Backup or Start Fresh.",
                         )
                     }
                     return@launch
@@ -162,7 +164,7 @@ class LevisCastleViewModel(
                             newerSchemaVersion = openResult.onDiskVersion,
                             workspaceBanner = WorkspaceUiState.Error(
                                 code = "NEWER_SCHEMA_READ_ONLY",
-                                userMessage = "Disk database v${openResult.onDiskVersion} is newer than this app build; opened fail-closed read-only.",
+                                userMessage = "Saved data was created by a newer version of this app and opened read-only.",
                                 traceId = "db-read-only",
                             ),
                         )
@@ -188,16 +190,16 @@ class LevisCastleViewModel(
         when {
             !coreLinked -> WorkspaceUiState.Error(
                 code = "CORE_UNIFFI_NOT_LINKED",
-                userMessage = "libchess_core.so UniFFI library not linked yet; run cargo + gradle build to activate chess rules and PGN/FEN codecs.",
+                userMessage = "Chess rules are unavailable right now.",
                 traceId = "uniffi-boot",
             )
-            maiaState is Maia3PackState.LockedManifest -> WorkspaceUiState.ModelLocked(maiaState.reason)
+            maiaState is Maia3PackState.LockedManifest -> WorkspaceUiState.Ready
             maiaState is Maia3PackState.VerificationFailed -> WorkspaceUiState.Error(
                 code = "MAIA3_SHA_MISMATCH",
-                userMessage = maiaState.reason,
+                userMessage = "Maia-3 is unavailable right now.",
                 traceId = "maia3-sha",
             )
-            else -> WorkspaceUiState.OfflineLocalOnly
+            else -> WorkspaceUiState.Ready
         }
 
     private suspend fun refreshAllPersistedViews() {
@@ -212,11 +214,8 @@ class LevisCastleViewModel(
 
         _uiState.update { state ->
             state.copy(
-                themeMode = if (settings.themeMode == ParlorThemeMode.Light.name) {
-                    ParlorThemeMode.Light
-                } else {
-                    ParlorThemeMode.Dark
-                },
+                themeMode = ParlorThemeMode.fromStorageKey(settings.themeMode),
+                boardPalette = BoardPaletteChoice.fromStorageKey(settings.boardPalette),
                 animationSpeed = AnimationSpeed.entries.firstOrNull { it.name == settings.animationSpeed }
                     ?: AnimationSpeed.Normal,
                 lowBatteryMode = settings.lowBatteryMode,
@@ -236,7 +235,7 @@ class LevisCastleViewModel(
                     activePuzzle = nextPuzzle,
                     totalLoaded = stats.puzzlesLoaded,
                     statusMessage = if (nextPuzzle == null) {
-                        "No puzzles imported yet. Use Import CC0 Pack via SAF."
+                        "No puzzles imported yet. Import a puzzle pack to begin."
                     } else {
                         "Puzzle rating ${nextPuzzle.rating} ready."
                     },
@@ -261,7 +260,7 @@ class LevisCastleViewModel(
                 val appErr = err as? CoreAppException
                 _uiState.update {
                     it.copy(
-                        toastMessage = appErr?.userMessage ?: err.message ?: "Rust core unavailable.",
+                        toastMessage = appErr?.userMessage ?: "Couldn't start this game right now.",
                     )
                 }
                 false
@@ -336,7 +335,16 @@ class LevisCastleViewModel(
 
     fun toggleTheme() {
         val next = _uiState.value.themeMode.toggle()
-        _uiState.update { it.copy(themeMode = next, toastMessage = "Theme switched to ${next.name}.") }
+        selectTheme(next)
+    }
+
+    fun selectTheme(mode: ParlorThemeMode) {
+        _uiState.update { it.copy(themeMode = mode, toastMessage = "Theme switched to ${mode.displayName}.") }
+        persistCurrentSettings()
+    }
+
+    fun selectBoardPalette(choice: BoardPaletteChoice) {
+        _uiState.update { it.copy(boardPalette = choice, toastMessage = "Board palette: ${choice.displayName}.") }
         persistCurrentSettings()
     }
 
@@ -415,7 +423,7 @@ class LevisCastleViewModel(
                     maia3State = maia,
                     coreLinked = chessCore.isNativeCoreAvailable(),
                     workspaceBanner = bannerForStates(maia, chessCore.isNativeCoreAvailable()),
-                    toastMessage = "Re-checked core library and Maia-3 manifest status.",
+                    toastMessage = "Status refreshed.",
                 )
             }
         }
@@ -455,7 +463,7 @@ class LevisCastleViewModel(
                 humanLikeMaia3 = enabled,
                 customEloSlider = clampedElo,
                 customMaxStrength = if (enabled) false else it.customMaxStrength,
-                toastMessage = if (enabled) "Human-like (Maia-3) active: 600–2600 Elo." else "Stockfish 19 mode active: 250–3190 + Max.",
+                toastMessage = if (enabled) "Human-style (Maia-3) active: 600–2600 Elo." else "Stockfish mode active: 250–3190 + Max.",
             )
         }
         persistCurrentSettings()
@@ -475,7 +483,7 @@ class LevisCastleViewModel(
 
     fun setCustomMaxStrength(enabled: Boolean) {
         if (_uiState.value.humanLikeMaia3 && enabled) {
-            setToast("Turn off Human-like (Maia-3) to select uncapped Stockfish Max.")
+            setToast("Turn off Human-style (Maia-3) to select Max strength.")
             return
         }
         _uiState.update {
@@ -542,7 +550,7 @@ class LevisCastleViewModel(
                     clockActive = s.timeControl != CoreTimeControlKind.UNTIMED,
                     fen = initialFen ?: ActiveMatchUiState.START_FEN,
                 ),
-                toastMessage = if (ok) "Started match vs $oppName." else "Started layout view — build UniFFI core to validate moves.",
+                toastMessage = if (ok) "Started match vs $oppName." else "Couldn't start move validation right now.",
             )
         }
         savedState[KEY_ROUTE] = AppRoute.Play.name
@@ -579,7 +587,7 @@ class LevisCastleViewModel(
                     clockActive = s.timeControl != CoreTimeControlKind.UNTIMED,
                     fen = initialFen ?: ActiveMatchUiState.START_FEN,
                 ),
-                toastMessage = if (ok) "Pass & Play match started." else "Pass & Play ready (build UniFFI core to activate move validation).",
+                toastMessage = if (ok) "Pass & Play match started." else "Couldn't start move validation right now.",
             )
         }
         savedState[KEY_ROUTE] = AppRoute.Play.name
@@ -656,12 +664,12 @@ class LevisCastleViewModel(
     fun submitCoordinateMove() {
         val raw = _uiState.value.coordinateInput.trim()
         if (raw.isEmpty()) {
-            setToast("Enter algebraic SAN (e.g. Nf3), UCI (e2e4), or square (e2).")
+            setToast("Enter a move (e.g. Nf3 or e2e4), or a square (e2).")
             return
         }
         val handle = coreSessionHandle
         if (handle == null) {
-            setToast("Rust chess core not linked yet (libchess_core.so). Run cargo+gradle build.")
+            setToast("Couldn't play that move right now.")
             return
         }
         if (raw.length == 2 && raw[0] in 'a'..'h' && raw[1] in '1'..'8') {
@@ -748,7 +756,7 @@ class LevisCastleViewModel(
 
     private fun attemptPlayMoveString(moveInput: String) {
         val handle = coreSessionHandle ?: run {
-            setToast("Rust chess core not linked yet (libchess_core.so).")
+            setToast("Couldn't play that move right now.")
             return
         }
         val prevMatch = _uiState.value.activeMatch
@@ -821,10 +829,8 @@ class LevisCastleViewModel(
             res.fold(
                 onSuccess = { out -> attemptPlayMoveString(out.bestMoveUci) },
                 onFailure = { err ->
-                    val msg = (err as? CoreAppException)?.userMessage
-                        ?: err.message
-                        ?: "Engine unavailable."
-                    setToast(msg)
+                    Log.e("LevisCastle", "Opponent move failed", err)
+                    setToast("Couldn't make a move right now.")
                 },
             )
         }
@@ -832,7 +838,7 @@ class LevisCastleViewModel(
 
     fun undoMove() {
         val handle = coreSessionHandle ?: run {
-            setToast("Rust chess core not linked yet.")
+            setToast("Couldn't undo that move right now.")
             return
         }
         chessCore.undoMove(handle).fold(
@@ -916,7 +922,7 @@ class LevisCastleViewModel(
                             val flagOutcome = chessCore.evaluateFlagDraw(m.fen, flaggingWhite)
                                 .getOrDefault(CoreGameOutcome.Checkmate(winnerWhite = !flaggingWhite))
                             val label = when (flagOutcome) {
-                                is CoreGameOutcome.Draw -> "Time expired — Draw (${flagOutcome.reason})."
+                                is CoreGameOutcome.Draw -> "Time expired — Draw."
                                 is CoreGameOutcome.Checkmate -> if (flagOutcome.winnerWhite) {
                                     "Black flagged — White wins on time."
                                 } else {
@@ -1070,7 +1076,8 @@ class LevisCastleViewModel(
                     }
                 },
                 onFailure = { err ->
-                    val msg = (err as? CoreAppException)?.userMessage ?: err.message ?: "Review stopped."
+                    Log.e("LevisCastle", "Review failed", err)
+                    val msg = "Couldn't finish reviewing this game right now."
                     _uiState.update {
                         it.copy(
                             review = it.review.copy(running = false, errorBanner = msg),
@@ -1105,7 +1112,7 @@ class LevisCastleViewModel(
     fun submitPuzzleMoveAttempt(candidateUci: String) {
         val pState = _uiState.value.puzzles
         val puzzle = pState.activePuzzle ?: run {
-            setToast("Import a CC0 puzzle pack via SAF first.")
+            setToast("Import a puzzle pack first.")
             return
         }
         val expectedMoves = puzzle.solutionUci.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
@@ -1175,7 +1182,10 @@ class LevisCastleViewModel(
                         )
                     }
                 },
-                onFailure = { err -> setToast(err.message ?: "Rust core required for Glicko-2 scoring.") },
+                onFailure = { err ->
+                    Log.e("LevisCastle", "Puzzle rating update failed", err)
+                    setToast("Couldn't update your puzzle rating right now.")
+                },
             )
         }
     }
@@ -1191,7 +1201,7 @@ class LevisCastleViewModel(
     fun gradeOpeningRecall(quality: Int) {
         val oState = _uiState.value.openings
         val line = oState.dueLines.getOrNull(oState.activeLineIndex) ?: run {
-            setToast("Import a CC0 opening line or PGN via SAF first.")
+            setToast("Import an opening pack or PGN first.")
             return
         }
         viewModelScope.launch {
@@ -1217,13 +1227,16 @@ class LevisCastleViewModel(
                     _uiState.update {
                         it.copy(
                             openings = it.openings.copy(
-                                lastReviewSummary = "Scheduled ${line.lineId} in ${nextCard.intervalDays} day(s) (ease ${"%.2f".format(nextCard.easeFactor)}).",
+                                lastReviewSummary = "Scheduled ${line.lineId} in ${nextCard.intervalDays} day(s).",
                             ),
                             toastMessage = "Opening graded ($quality/5).",
                         )
                     }
                 },
-                onFailure = { err -> setToast(err.message ?: "Rust core required for SM-2 scheduling.") },
+                onFailure = { err ->
+                    Log.e("LevisCastle", "Opening schedule failed", err)
+                    setToast("Couldn't save opening progress right now.")
+                },
             )
         }
     }
@@ -1245,7 +1258,7 @@ class LevisCastleViewModel(
                             validationError = null,
                             validationOk = true,
                         ),
-                        toastMessage = "FEN validated cleanly by chess-core.",
+                        toastMessage = "Valid position.",
                     )
                 }
             },
@@ -1406,7 +1419,7 @@ class LevisCastleViewModel(
             it.copy(
                 hashMb = safeHash,
                 threads = safeThreads,
-                toastMessage = "Engine resources set to $safeHash MiB hash / $safeThreads thread(s).",
+                toastMessage = "Engine settings updated.",
             )
         }
         persistCurrentSettings()
@@ -1452,7 +1465,10 @@ class LevisCastleViewModel(
                             refreshAllPersistedViews()
                             setToast("Imported pack (${packRes.puzzles.size} puzzles, ${packRes.openings.size} openings).")
                         },
-                        onFailure = { err -> setToast(err.message ?: "Pack import rejected fail-closed.") },
+                        onFailure = { err ->
+                            Log.e("LevisCastle", "Pack import failed", err)
+                            setToast("Could not import this pack.")
+                        },
                     )
                 }
                 SafRequest.ImportMaia3Weights -> {
@@ -1460,8 +1476,8 @@ class LevisCastleViewModel(
                         onSuccess = { ready ->
                             repository.upsertInstalledPack(
                                 InstalledPackEntity(
-                                    packId = "maia3_5m",
-                                    version = "1.0.0",
+                                    packId = "maia3_5m_fp16",
+                                    version = "5m-fp16",
                                     sha256 = ready.sha256,
                                     sizeBytes = ready.sizeBytes,
                                     status = "VERIFIED_READY",
@@ -1469,9 +1485,12 @@ class LevisCastleViewModel(
                                 ),
                             )
                             refreshAllPersistedViews()
-                            setToast("Verified and activated Maia-3 weights (${ready.sizeBytes} B).")
+                            setToast("Maia-3 is ready.")
                         },
-                        onFailure = { err -> setToast(err.message ?: "Maia-3 import blocked fail-closed.") },
+                        onFailure = { err ->
+                            Log.e("LevisCastle", "Maia-3 import failed", err)
+                            setToast("Could not load Maia-3.")
+                        },
                     )
                 }
                 SafRequest.ExportPgn -> {
@@ -1494,15 +1513,21 @@ class LevisCastleViewModel(
                                 onFailure = { e -> setToast(e.message ?: "Failed writing PGN.") },
                             )
                         },
-                        onFailure = { err -> setToast(err.message ?: "Rust core required to export strict PGN.") },
+                        onFailure = { err ->
+                            Log.e("LevisCastle", "PGN export failed", err)
+                            setToast("Could not export PGN right now.")
+                        },
                     )
                 }
                 SafRequest.ExportBundleJson -> {
                     val games = repository.listAllGamesForExport().getOrDefault(emptyList())
                     val json = safManager.buildChecksummedExportJson(games, _uiState.value.stats)
                     safManager.writeTextToUri(uri, json).fold(
-                        onSuccess = { setToast("Exported checksummed local data bundle (${games.size} games).") },
-                        onFailure = { e -> setToast(e.message ?: "Failed exporting backup bundle.") },
+                        onSuccess = { setToast("Exported ${games.size} games.") },
+                        onFailure = { e ->
+                            Log.e("LevisCastle", "Export failed", e)
+                            setToast("Failed exporting games.")
+                        },
                     )
                 }
                 SafRequest.ExportDiagnosticsJson -> {
@@ -1512,8 +1537,11 @@ class LevisCastleViewModel(
                         coreLinked = chessCore.isNativeCoreAvailable(),
                     ).getOrElse { "{}" }
                     safManager.writeTextToUri(uri, json).fold(
-                        onSuccess = { setToast("Exported redacted diagnostic bundle.") },
-                        onFailure = { e -> setToast(e.message ?: "Failed exporting diagnostics.") },
+                        onSuccess = { setToast("Saved report.") },
+                        onFailure = { e ->
+                            Log.e("LevisCastle", "Report export failed", e)
+                            setToast("Failed saving report.")
+                        },
                     )
                 }
             }
@@ -1560,7 +1588,7 @@ class LevisCastleViewModel(
                         it.copy(
                             wipeModal = WipeModalUiState(visible = false),
                             route = AppRoute.Home,
-                            toastMessage = "Erased all local games, packs, models, and settings.",
+                            toastMessage = "Game data reset.",
                         )
                     }
                 },
@@ -1581,8 +1609,8 @@ class LevisCastleViewModel(
                     _uiState.update {
                         it.copy(
                             quarantineRecoveryVisible = false,
-                            workspaceBanner = WorkspaceUiState.OfflineLocalOnly,
-                            toastMessage = "Restored local database from backup.",
+                            workspaceBanner = WorkspaceUiState.Ready,
+                            toastMessage = "Restored saved games from backup.",
                         )
                     }
                 },
@@ -1599,8 +1627,8 @@ class LevisCastleViewModel(
                     _uiState.update {
                         it.copy(
                             quarantineRecoveryVisible = false,
-                            workspaceBanner = WorkspaceUiState.OfflineLocalOnly,
-                            toastMessage = "Initialized clean database; corrupt copy kept in quarantine.",
+                            workspaceBanner = WorkspaceUiState.Ready,
+                            toastMessage = "Started fresh with a new game archive.",
                         )
                     }
                 },
@@ -1619,7 +1647,8 @@ class LevisCastleViewModel(
         viewModelScope.launch {
             repository.saveSettings(
                 PersistedSettings(
-                    themeMode = s.themeMode.name,
+                    themeMode = s.themeMode.storageKey,
+                    boardPalette = s.boardPalette.storageKey,
                     animationSpeed = s.animationSpeed.name,
                     lowBatteryMode = s.lowBatteryMode,
                     hashMb = s.hashMb,

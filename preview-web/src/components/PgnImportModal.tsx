@@ -59,7 +59,7 @@ export function PgnImportModal({ open, onClose, onImport }: PgnImportModalProps)
               htmlFor="pgn-import-textarea"
               className="mb-1.5 block text-xs font-medium text-[var(--color-ivory-muted)]"
             >
-              Paste PGN notation (validated locally before opening)
+              Paste PGN notation
             </label>
             <textarea
               id="pgn-import-textarea"

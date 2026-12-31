@@ -1,7 +1,7 @@
 import { Chess, type PieceSymbol, type Square } from 'chess.js';
 import type { MoveCandidate, MoveWdl } from 'maia3-js/web';
-import { getMaia3PackStatus } from '../core/parlorData';
-import type { Maia3WorkerInbound, Maia3WorkerOutbound } from './maia3Worker';
+import { MAIA3_FP16_FALLBACK_URL, getMaia3PackStatus } from '../core/parlorData';
+import type { Maia3ModelSource, Maia3WorkerInbound, Maia3WorkerOutbound } from './maia3Worker';
 
 export type Maia3RuntimeStatus =
   | 'idle'
@@ -24,6 +24,7 @@ export interface Maia3Snapshot {
   progress: Maia3ProgressInfo | null;
   verifiedBytes: number | null;
   verifiedSha256: string | null;
+  source: Maia3ModelSource | null;
   error: string | null;
 }
 
@@ -47,10 +48,15 @@ export interface Maia3PredictRequest {
   timeoutMs?: number;
 }
 
-const DEFAULT_LOAD_TIMEOUT_MS = 90_000;
+const DEFAULT_LOAD_TIMEOUT_MS = 120_000;
 const DEFAULT_PREDICT_TIMEOUT_MS = 25_000;
-const LOCAL_MODEL_URL = '/models/maia3_5m.onnx';
-const LOCAL_ORT_WASM_PATH = '/models/ort/';
+const APP_BASE_URL = (import.meta.env.BASE_URL || '/').replace(/\/?$/, '/');
+const LOCAL_MODEL_URL = `${APP_BASE_URL}maia3/maia3-5m.fp16.onnx`;
+const LOCAL_ORT_WASM_PATH = `${APP_BASE_URL}models/ort/`;
+// Verified CORS-enabled AGPL-3.0 fp16 export matching bqrio/maia3-onnx [1,64,12] float32 I/O contract.
+const FALLBACK_MODEL_URLS = [MAIA3_FP16_FALLBACK_URL];
+const CDN_ORT_WASM_URL =
+  'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.1/dist/ort-wasm-simd-threaded.jsep.wasm';
 
 interface PendingRequest {
   resolve: (value: Maia3WorkerOutbound) => void;
@@ -73,6 +79,27 @@ function validateLegalMoveUci(fen: string, uci: string): boolean {
   }
 }
 
+function awaitWithAbort<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (!signal) return promise;
+  if (signal.aborted) {
+    return Promise.reject(new DOMException('Operation aborted', 'AbortError'));
+  }
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(new DOMException('Operation aborted', 'AbortError'));
+    signal.addEventListener('abort', onAbort, { once: true });
+    promise.then(
+      (value) => {
+        signal.removeEventListener('abort', onAbort);
+        resolve(value);
+      },
+      (err) => {
+        signal.removeEventListener('abort', onAbort);
+        reject(err);
+      }
+    );
+  });
+}
+
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
 type Maia3WorkerRequest = DistributiveOmit<Maia3WorkerInbound, 'id'> & { id?: number };
 
@@ -87,6 +114,7 @@ export class Maia3WorkerClient {
     progress: null,
     verifiedBytes: null,
     verifiedSha256: null,
+    source: null,
     error: null,
   };
 
@@ -209,6 +237,23 @@ export class Maia3WorkerClient {
     });
   }
 
+  /**
+   * Silently preloads and warms Maia-3 in the background without throwing unhandled rejections.
+   * Reuses the single shared in-flight promise if a load or game initialization is already active.
+   */
+  preloadInBackground(): void {
+    if (this.snapshot.status === 'ready' || this.inFlightLoad) {
+      return;
+    }
+    const pack = getMaia3PackStatus();
+    if (!pack.enabled || !pack.sha256) {
+      return;
+    }
+    void this.ensureLoaded().catch(() => {
+      // Snapshot records any failure cleanly; PlayScreen offers explicit Retry if a Maia-3 match is started.
+    });
+  }
+
   async ensureLoaded(opts?: { signal?: AbortSignal; customBytes?: ArrayBuffer }): Promise<Maia3Snapshot> {
     const pack = getMaia3PackStatus();
     if (!pack.enabled || !pack.sha256) {
@@ -221,7 +266,7 @@ export class Maia3WorkerClient {
       return this.snapshot;
     }
     if (this.inFlightLoad && !opts?.customBytes) {
-      return this.inFlightLoad;
+      return awaitWithAbort(this.inFlightLoad, opts?.signal);
     }
 
     const run = async (): Promise<Maia3Snapshot> => {
@@ -235,7 +280,7 @@ export class Maia3WorkerClient {
           percent: 0,
           message: opts?.customBytes
             ? 'Inspecting selected .onnx file...'
-            : 'Loading local Maia-3 weights...',
+            : 'Loading Maia-3 neural network...',
         },
       });
 
@@ -245,13 +290,15 @@ export class Maia3WorkerClient {
           {
             type: 'load',
             modelUrl: LOCAL_MODEL_URL,
+            fallbackUrls: FALLBACK_MODEL_URLS,
             expectedBytes: pack.expectedBytes,
             expectedSha256: pack.sha256!,
             ...(opts?.customBytes ? { customBytes: opts.customBytes } : {}),
             wasmPaths: LOCAL_ORT_WASM_PATH,
+            cdnWasmUrl: CDN_ORT_WASM_URL,
           },
           DEFAULT_LOAD_TIMEOUT_MS,
-          opts?.signal,
+          undefined,
           transfer
         );
         if (reply.type !== 'loaded') {
@@ -262,13 +309,13 @@ export class Maia3WorkerClient {
           progress: null,
           verifiedBytes: reply.bytes,
           verifiedSha256: reply.sha256,
+          source: reply.source,
           error: null,
         });
         return this.snapshot;
       } catch (err) {
         const isAbort = err instanceof DOMException && err.name === 'AbortError';
         if (isAbort) {
-          this.dispose();
           this.emit({ status: 'idle', progress: null, error: null });
           throw err;
         }
@@ -284,7 +331,7 @@ export class Maia3WorkerClient {
     if (!opts?.customBytes) {
       this.inFlightLoad = promise;
     }
-    return promise;
+    return awaitWithAbort(promise, opts?.signal);
   }
 
   async verifyCustomFile(file: File, signal?: AbortSignal): Promise<Maia3Snapshot> {
@@ -304,6 +351,7 @@ export class Maia3WorkerClient {
   }
 
   async predictMove(req: Maia3PredictRequest): Promise<Maia3Prediction> {
+    // Attach to any ongoing background preload without cancelling it if this turn aborts.
     await this.ensureLoaded({ signal: req.signal });
 
     const reply = await this.sendRequest(

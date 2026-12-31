@@ -40,7 +40,7 @@ export function EvalBar({
   flipped = false,
   loading = false,
   visible = true,
-  engineLabel = 'Stockfish 19 evaluation',
+  engineLabel = 'Position evaluation',
   hideOnShortLandscape = false,
 }: EvalBarProps) {
   if (!visible) return null;

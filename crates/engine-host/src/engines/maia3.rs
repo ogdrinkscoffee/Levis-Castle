@@ -79,7 +79,7 @@ impl Maia3SessionHost {
         let model_bytes = fs::read(&config.model_path).map_err(|_| {
             HostError::new(
                 HostErrorCode::NotFound,
-                "Maia-3 weights file could not be found on disk.",
+                "Maia-3 is unavailable right now.",
                 false,
                 "maia3 model read failed",
             )
@@ -91,7 +91,7 @@ impl Maia3SessionHost {
             let _ = config.intra_op_threads;
             Err(HostError::new(
                 HostErrorCode::EngineFailure,
-                "Maia-3 runtime support is not enabled in this build (compile with --features onnx).",
+                "Maia-3 is unavailable right now.",
                 false,
                 "onnx feature disabled",
             ))
@@ -109,7 +109,7 @@ impl Maia3SessionHost {
             self.session_active = false;
             Err(HostError::new(
                 HostErrorCode::EngineFailure,
-                "Maia-3 Chessformer tensor bindings await official checkpoint verification.",
+                "Maia-3 is unavailable right now.",
                 false,
                 "TODO(Unverified): ort RC tensor bindings pending",
             ))

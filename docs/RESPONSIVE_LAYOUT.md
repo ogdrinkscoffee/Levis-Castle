@@ -2,14 +2,14 @@
 
 > **Purpose:** Single source of truth for how shells, panels, docks, navigation, modals, and inner UI elements adapt across screen resolutions, aspect ratios, orientations, OS display-scaling factors, and input devices.
 >
-> **Scope:** Applies to every view in `Levi's Castle`. No component may introduce ad-hoc breakpoint magic numbers outside the centralized design tokens defined in `[DESIGN_TOKENS_PATH]`.
+> **Scope:** Applies to every view in **Levi's Castle** (`preview-web/`, `apps/desktop/`, `apps/android/`). Centralize breakpoints and design tokens in [`design-tokens.tokens.json`](../design-tokens.tokens.json) and [`DESIGN.md`](../DESIGN.md).
 
 ## 1. Core Principles & Non-Negotiables
 1. **Zero Feature Deletion:** Never remove buttons, controls, columns, or workflows to make a layout fit a smaller screen. Relocate lower-priority items into collapsible drawers, tabs, bottom sheets, or overflow (`More`) menus.
 2. **Preserve Behavior & State Across Resizes:** Crossing a breakpoint or resizing a window MUST NOT unmount active editors, wipe unsaved form inputs, reset scroll positions, or clear canvas zoom/pan state.
 3. **Zero Accidental Overflow & Clipping:** Every supported viewport must satisfy `document.documentElement.scrollWidth <= window.innerWidth`, with zero clipped/overlapping labels, cut-off focus rings/glows/shadows, or crushed icons.
 4. **No Fake Overflow Masking:** Never apply `overflow-x: hidden` to `html`, `body`, or the root shell to hide horizontal blowout. Fix the offending child layout using `min-width: 0`, `minmax(0, 1fr)`, wrapping, or scoped scrolling inside the owning container.
-5. **No Magic Numbers:** Centralize all breakpoints, container thresholds, panel min/max constraints, density scales, and fluid `clamp()` tokens in `[DESIGN_TOKENS_PATH]`.
+5. **No Magic Numbers:** Centralize breakpoints, spacing scales, and theme tokens in `design-tokens.tokens.json` (`apps/desktop/src/layout.rs`, `apps/android/.../MainActivity.kt`, and `preview-web/src/index.css`).
 6. **Zero-CLS Skeleton Parity:** Skeleton loaders and placeholder states must use the exact same responsive grid/panel track structure as live components so hydration and resize never jump (`CLS = 0.00`).
 7. **Honest Verification:** Never claim a viewport, DPI scale, touch device, or browser engine check passed unless executed. Record unexecuted checks in the **`Unverified` Ledger** (Section 8).
 
@@ -108,19 +108,19 @@ Use **effective logical viewport dimensions** (CSS pixels / dp), NOT raw physica
 - [ ] Skeleton loaders share the exact same responsive grid tracks as live views (`CLS = 0.00`).
 
 ## 8. Canonical Viewport Verification Matrix & `Unverified` Ledger
-Mark each viewport **`PASS`**, **`FAIL`**, or **`Unverified`**—never guess or assume. Verify: zero horizontal overflow, zero clipped/overlapping text, primary action reachable, panels clamped cleanly, dialogs fit viewport, and skeletons match live layout.
+Mark each viewport **`PASS`**, **`FAIL`**, or **`Unverified`**—never guess or assume. Native Desktop (`apps/desktop`) and Android (`apps/android`) cells remain `Unverified` until compiled and tested locally or in CI.
 
-| Viewport | Typical Context | Status | Overflow / Clipping | Notes / Command |
+| Viewport | Typical Context | `preview-web` | Desktop / Android | Notes / Command |
 | :--- | :--- | :---: | :---: | :--- |
-| `360x640` | Small Android portrait | `Unverified` | — | |
-| `390x844` | Modern phone portrait (safe areas) | `Unverified` | — | |
-| `844x390` | Phone landscape (short-height) | `Unverified` | — | |
-| `768x1024` | Tablet portrait | `Unverified` | — | |
-| `1024x600` | Short laptop / `1280x720` @ 125% / soft keyboard | `Unverified` | — | |
-| `1280x720` | `1920x1080` @ **150% DPI** | `Unverified` | — | |
-| `1366x768` | Budget laptop | `Unverified` | — | |
-| `1440x900` | Standard laptop | `Unverified` | — | |
-| `1920x1080` | Full HD 100% | `Unverified` | — | |
-| `2560x1440` | QHD | `Unverified` | — | |
-| `3440x1440` | Ultrawide `21:9` | `Unverified` | — | |
-| `1280x720 @ 200% zoom` | Accessibility text/zoom scaling | `Unverified` | — | |
+| `360x640` | Small Android portrait | `Unverified` | `Unverified` | Test in Chromium / Android Emulator |
+| `390x844` | Modern phone portrait (safe areas) | `PASS` (prior Chromium run) | `Unverified` | `0px` horizontal overflow checked in Chromium; re-verify after edits |
+| `844x390` | Phone landscape (short-height) | `Unverified` | `Unverified` | Verify tabletop clock & compact play layout |
+| `768x1024` | Tablet portrait | `Unverified` | `Unverified` | Verify Android `>= 600dp` split pane |
+| `1024x600` | Short laptop / `1280x720` @ 125% / soft keyboard | `Unverified` | `Unverified` | Verify modal pinned footer & board sizing |
+| `1280x720` | `1920x1080` @ **150% DPI** | `Unverified` | `Unverified` | Desktop `apps/desktop/src/layout.rs` DPI test |
+| `1366x768` | Budget laptop | `Unverified` | `Unverified` | Desktop window resize test |
+| `1440x900` | Standard laptop | `PASS` (prior Chromium run) | `Unverified` | Checked desktop shell in Chromium |
+| `1920x1080` | Full HD 100% | `Unverified` | `Unverified` | Verify capped rail & fluid board sizing |
+| `2560x1440` | QHD | `Unverified` | `Unverified` | Verify splitter clamping |
+| `3440x1440` | Ultrawide `21:9` | `Unverified` | `Unverified` | Verify prose reading width cap |
+| `1280x720 @ 200% zoom` | Accessibility text/zoom scaling | `Unverified` | `Unverified` | Verify text scaling without overlap |

@@ -1,16 +1,33 @@
 /// <reference lib="webworker" />
 import { Chess, type PieceSymbol, type Square } from 'chess.js';
-import { Maia3, type MoveCandidate, type MoveWdl } from 'maia3-js/web';
+import * as ort from 'onnxruntime-web';
+import {
+  NUM_MOVES,
+  clamp,
+  getMoveToIndex,
+  mirrorMove,
+  sampleIndex,
+  softmax,
+  tokenizeBoard,
+  wdlFromValueLogits,
+  winProbabilityFromWdl,
+  type MoveCandidate,
+  type MoveWdl,
+} from 'maia3-js/web';
+
+export type Maia3ModelSource = 'cache' | 'local' | 'cdn' | 'custom';
 
 export type Maia3WorkerInbound =
   | {
       type: 'load';
       id: number;
       modelUrl: string;
+      fallbackUrls?: string[];
       expectedBytes: number;
       expectedSha256: string;
       customBytes?: ArrayBuffer;
       wasmPaths?: string;
+      cdnWasmUrl?: string;
     }
   | {
       type: 'predict';
@@ -43,7 +60,8 @@ export type Maia3WorkerOutbound =
       id: number;
       bytes: number;
       sha256: string;
-      variant: '5m';
+      variant: '5m-fp16';
+      source: Maia3ModelSource;
     }
   | {
       type: 'prediction';
@@ -64,9 +82,16 @@ export type Maia3WorkerOutbound =
       message: string;
     };
 
-let maiaInstance: Maia3 | null = null;
+const CACHE_NAME = 'levis-castle-maia3-v2';
+const MIN_VALID_MODEL_BYTES = 1_000_000;
+const STARTPOS_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+const DEFAULT_CDN_WASM_URL =
+  'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.1/dist/ort-wasm-simd-threaded.jsep.wasm';
+
+let session: ort.InferenceSession | null = null;
 let loadedSha256: string | null = null;
 let loadedBytes = 0;
+let loadedSource: Maia3ModelSource = 'local';
 
 function post(msg: Maia3WorkerOutbound): void {
   self.postMessage(msg);
@@ -82,15 +107,143 @@ async function computeSha256Hex(buffer: ArrayBuffer): Promise<string> {
     .join('');
 }
 
+function isLikelyHtmlOrLfsPointer(bytes: ArrayBuffer): string | null {
+  const headLen = Math.min(bytes.byteLength, 256);
+  const head = new TextDecoder('utf-8', { fatal: false })
+    .decode(new Uint8Array(bytes, 0, headLen))
+    .trimStart()
+    .toLowerCase();
+  if (head.startsWith('<!doctype html') || head.startsWith('<html')) {
+    return 'Received HTML page instead of binary ONNX weights.';
+  }
+  if (head.startsWith('version https://git-lfs')) {
+    return 'Received a Git LFS pointer text file instead of binary ONNX weights.';
+  }
+  return null;
+}
+
+function assertValidModelBytes(bytes: ArrayBuffer, expectedBytes: number, sourceLabel: string): void {
+  if (bytes.byteLength < MIN_VALID_MODEL_BYTES) {
+    const snippetReason = isLikelyHtmlOrLfsPointer(bytes);
+    if (snippetReason) {
+      throw new Error(`${sourceLabel}: ${snippetReason}`);
+    }
+    throw new Error(
+      `${sourceLabel}: File too small (${bytes.byteLength.toLocaleString()} bytes; minimum ${MIN_VALID_MODEL_BYTES.toLocaleString()} bytes).`
+    );
+  }
+  if (bytes.byteLength !== expectedBytes) {
+    const snippetReason = isLikelyHtmlOrLfsPointer(bytes);
+    if (snippetReason) {
+      throw new Error(`${sourceLabel}: ${snippetReason}`);
+    }
+    throw new Error(
+      `${sourceLabel}: Byte count mismatch (expected ${expectedBytes.toLocaleString()}, got ${bytes.byteLength.toLocaleString()}).`
+    );
+  }
+}
+
+async function verifyBytesAndSha(
+  id: number,
+  bytes: ArrayBuffer,
+  expectedBytes: number,
+  expectedSha256: string,
+  sourceLabel: string
+): Promise<string> {
+  assertValidModelBytes(bytes, expectedBytes, sourceLabel);
+  post({
+    type: 'progress',
+    id,
+    phase: 'verifying',
+    loaded: bytes.byteLength,
+    total: expectedBytes,
+    message: 'Verifying Maia-3 model integrity...',
+  });
+  const actualSha = await computeSha256Hex(bytes);
+  const expectedSha = expectedSha256.trim().toLowerCase();
+  if (!expectedSha || actualSha !== expectedSha) {
+    throw new Error(
+      `${sourceLabel}: SHA-256 mismatch (got ${actualSha.slice(0, 12)}..., expected ${expectedSha.slice(0, 12)}...).`
+    );
+  }
+  return actualSha;
+}
+
+async function openModelCache(): Promise<Cache | null> {
+  try {
+    if (typeof caches === 'undefined') return null;
+    return await caches.open(CACHE_NAME);
+  } catch {
+    return null;
+  }
+}
+
+function getCacheKeyUrl(expectedSha256: string): string {
+  return `https://maia3.cache.local/maia3-5m.fp16-${expectedSha256.toLowerCase()}.onnx`;
+}
+
+async function readCachedModel(
+  id: number,
+  expectedBytes: number,
+  expectedSha256: string
+): Promise<{ bytes: ArrayBuffer; sha256: string } | null> {
+  const cache = await openModelCache();
+  if (!cache) return null;
+  const key = getCacheKeyUrl(expectedSha256);
+  try {
+    const hit = await cache.match(key);
+    if (!hit) return null;
+    const buf = await hit.arrayBuffer();
+    const sha256 = await verifyBytesAndSha(id, buf, expectedBytes, expectedSha256, 'CacheStorage');
+    return { bytes: buf, sha256 };
+  } catch {
+    try {
+      await cache.delete(key);
+    } catch {
+      // Ignore cache delete failure in restricted webviews.
+    }
+    return null;
+  }
+}
+
+async function writeCachedModel(bytes: ArrayBuffer, expectedSha256: string): Promise<void> {
+  const cache = await openModelCache();
+  if (!cache) return;
+  try {
+    const copy = bytes.slice(0);
+    await cache.put(
+      getCacheKeyUrl(expectedSha256),
+      new Response(copy, {
+        headers: {
+          'Content-Type': 'application/octet-stream',
+          'Content-Length': String(copy.byteLength),
+        },
+      })
+    );
+  } catch {
+    // Quota limits or private browsing must not block inference.
+  }
+}
+
 async function fetchModelBytesWithProgress(
   id: number,
   url: string,
-  expectedBytes: number
+  expectedBytes: number,
+  label: string,
+  isRemote: boolean
 ): Promise<ArrayBuffer> {
-  const res = await fetch(url, { credentials: 'same-origin' });
+  const res = await fetch(url, {
+    credentials: isRemote ? 'omit' : 'same-origin',
+    mode: isRemote ? 'cors' : 'same-origin',
+  });
   if (!res.ok) {
-    throw new Error(`Failed to fetch Maia-3 model (${res.status} ${res.statusText}).`);
+    throw new Error(`${label}: HTTP ${res.status} ${res.statusText || 'request failed'}.`);
   }
+  const contentType = (res.headers.get('content-type') ?? '').toLowerCase();
+  if (contentType.includes('text/html') || contentType.includes('application/json')) {
+    throw new Error(`${label}: Server returned ${contentType} instead of binary ONNX weights.`);
+  }
+
   const headerLen = Number(res.headers.get('content-length') ?? 0);
   const total = headerLen > 0 ? headerLen : expectedBytes;
 
@@ -101,8 +254,8 @@ async function fetchModelBytesWithProgress(
       id,
       phase: 'fetching',
       loaded: buf.byteLength,
-      total: buf.byteLength,
-      message: 'Model downloaded',
+      total: Math.max(total, buf.byteLength),
+      message: isRemote ? 'Downloaded Maia-3 neural network (100%)' : 'Loaded local Maia-3 weights',
     });
     return buf;
   }
@@ -122,13 +275,16 @@ async function fetchModelBytesWithProgress(
         const now = performance.now();
         if (now - lastEmit >= 80 || loaded >= total) {
           lastEmit = now;
+          const pct = Math.min(100, Math.round((loaded / Math.max(1, total)) * 100));
           post({
             type: 'progress',
             id,
             phase: 'fetching',
             loaded,
             total,
-            message: `Loading local Maia-3 weights (${Math.round((loaded / Math.max(1, total)) * 100)}%)`,
+            message: isRemote
+              ? `Downloading Maia-3 neural network (${pct}%)...`
+              : `Loading Maia-3 neural network (${pct}%)...`,
           });
         }
       }
@@ -146,6 +302,28 @@ async function fetchModelBytesWithProgress(
   return merged.buffer;
 }
 
+async function resolveWasmBinaryUrl(wasmBase: string, cdnFallbackUrl: string): Promise<string> {
+  const localUrl = wasmBase.endsWith('.wasm')
+    ? wasmBase
+    : `${wasmBase.replace(/\/?$/, '/')}ort-wasm-simd-threaded.jsep.wasm`;
+
+  if (/^https?:\/\//i.test(localUrl)) {
+    return localUrl;
+  }
+
+  try {
+    const res = await fetch(localUrl, { method: 'HEAD', credentials: 'same-origin' });
+    const ct = (res.headers.get('content-type') ?? '').toLowerCase();
+    if (res.ok && !ct.includes('text/html')) {
+      return localUrl;
+    }
+  } catch {
+    // Fall back to version-matched jsDelivr CDN binary.
+  }
+
+  return cdnFallbackUrl;
+}
+
 function clampMaiaElo(raw: number): number {
   return Math.max(600, Math.min(2600, Math.round(raw)));
 }
@@ -157,11 +335,137 @@ function validateLegalMoveUci(fen: string, uci: string): boolean {
     const from = uci.slice(0, 2) as Square;
     const to = uci.slice(2, 4) as Square;
     const promotion = (uci[4] || undefined) as PieceSymbol | undefined;
-    const moved = chess.move({ from, to, promotion });
-    return Boolean(moved);
+    return Boolean(chess.move({ from, to, promotion }));
   } catch {
     return false;
   }
+}
+
+async function runFp16Inference(
+  activeSession: ort.InferenceSession,
+  fen: string,
+  selfElo: number,
+  oppoElo: number,
+  temperature: number,
+  topK: number
+): Promise<{
+  bestMoveUci: string;
+  winProbability: number;
+  wdl: MoveWdl;
+  candidates: MoveCandidate[];
+}> {
+  const chess = new Chess(fen);
+  const mirrored = chess.turn() === 'b';
+  const tokens = tokenizeBoard(chess);
+  if (tokens.length !== 64 * 12) {
+    throw new Error(`Unexpected board token length: ${tokens.length}`);
+  }
+
+  const feeds: Record<string, ort.Tensor> = {
+    tokens: new ort.Tensor('float32', tokens, [1, 64, 12]),
+    elo_self: new ort.Tensor('float32', Float32Array.from([clamp(selfElo, 0, 5000)]), [1]),
+    elo_oppo: new ort.Tensor('float32', Float32Array.from([clamp(oppoElo, 0, 5000)]), [1]),
+  };
+
+  const outputs = await activeSession.run(feeds);
+  const moveTensor = outputs.logits_move;
+  const valueTensor = outputs.logits_value;
+  if (!moveTensor || !valueTensor) {
+    throw new Error('Maia-3 model output is missing logits_move or logits_value.');
+  }
+
+  const moveLogits = moveTensor.data as Float32Array;
+  const valueLogits = valueTensor.data as Float32Array;
+  if (moveLogits.length < NUM_MOVES || valueLogits.length < 3) {
+    throw new Error(
+      `Maia-3 returned unexpected logit dimensions (${moveLogits.length}, ${valueLogits.length}).`
+    );
+  }
+
+  const moveToIndex = getMoveToIndex();
+  const legal = chess.moves({ verbose: true });
+  const mask = new Uint8Array(NUM_MOVES);
+  const legalEntries: Array<{ uci: string; index: number }> = [];
+  for (const m of legal) {
+    const uci = `${m.from}${m.to}${m.promotion ?? ''}`;
+    const lookup = mirrored ? mirrorMove(uci) : uci;
+    const idx = moveToIndex.get(lookup);
+    if (idx === undefined) continue;
+    if (!Number.isFinite(moveLogits[idx])) {
+      throw new Error(`Maia-3 returned a non-finite logit for move ${uci}.`);
+    }
+    mask[idx] = 1;
+    legalEntries.push({ uci, index: idx });
+  }
+  if (legalEntries.length === 0) {
+    throw new Error(`No legal moves available at FEN ${fen}.`);
+  }
+
+  const t = Math.max(temperature, 1e-9);
+  const scale = temperature > 0 ? 1 / t : 1;
+  const scaled = new Float64Array(NUM_MOVES);
+  for (let i = 0; i < NUM_MOVES; i += 1) {
+    scaled[i] = mask[i] ? moveLogits[i] * scale : -Infinity;
+  }
+  const probs = softmax(Array.from(scaled), mask);
+
+  let bestMoveUci: string;
+  if (temperature === 0) {
+    let bestEntry = legalEntries[0];
+    let bestScore = -Infinity;
+    for (const entry of legalEntries) {
+      const score = moveLogits[entry.index];
+      if (score > bestScore) {
+        bestScore = score;
+        bestEntry = entry;
+      }
+    }
+    bestMoveUci = bestEntry.uci;
+  } else {
+    const legalProbs = legalEntries.map((e) => probs[e.index]);
+    const choice = sampleIndex(legalProbs, 1.0);
+    bestMoveUci = legalEntries[choice]?.uci ?? legalEntries[0].uci;
+  }
+
+  const wdl = wdlFromValueLogits([valueLogits[0], valueLogits[1], valueLogits[2]]);
+  const winProbability = winProbabilityFromWdl(wdl);
+
+  const ranked = legalEntries
+    .map((entry) => ({
+      uci: entry.uci,
+      probability: probs[entry.index],
+      wdl,
+      winProbability,
+    }))
+    .sort((a, b) => b.probability - a.probability);
+
+  const candidates: MoveCandidate[] = ranked.slice(0, Math.max(1, topK));
+
+  if (!validateLegalMoveUci(fen, bestMoveUci)) {
+    const safeCandidate = candidates.find((c) => validateLegalMoveUci(fen, c.uci));
+    if (!safeCandidate) {
+      throw new Error(`Maia-3 returned an illegal move (${bestMoveUci}).`);
+    }
+    bestMoveUci = safeCandidate.uci;
+  }
+
+  return {
+    bestMoveUci,
+    winProbability,
+    wdl,
+    candidates,
+  };
+}
+
+async function warmupSession(activeSession: ort.InferenceSession): Promise<void> {
+  const chess = new Chess(STARTPOS_FEN);
+  const tokens = tokenizeBoard(chess);
+  const feeds: Record<string, ort.Tensor> = {
+    tokens: new ort.Tensor('float32', tokens, [1, 64, 12]),
+    elo_self: new ort.Tensor('float32', Float32Array.from([1500]), [1]),
+    elo_oppo: new ort.Tensor('float32', Float32Array.from([1500]), [1]),
+  };
+  await activeSession.run(feeds);
 }
 
 self.onmessage = async (ev: MessageEvent<Maia3WorkerInbound>) => {
@@ -170,9 +474,9 @@ self.onmessage = async (ev: MessageEvent<Maia3WorkerInbound>) => {
 
   if (msg.type === 'close') {
     try {
-      if (maiaInstance) {
-        await maiaInstance.close();
-        maiaInstance = null;
+      if (session) {
+        await session.release();
+        session = null;
       }
       loadedSha256 = null;
       loadedBytes = 0;
@@ -191,7 +495,7 @@ self.onmessage = async (ev: MessageEvent<Maia3WorkerInbound>) => {
   if (msg.type === 'load') {
     try {
       if (
-        maiaInstance &&
+        session &&
         !msg.customBytes &&
         loadedSha256 === msg.expectedSha256.toLowerCase() &&
         loadedBytes === msg.expectedBytes
@@ -201,42 +505,100 @@ self.onmessage = async (ev: MessageEvent<Maia3WorkerInbound>) => {
           id: msg.id,
           bytes: loadedBytes,
           sha256: loadedSha256,
-          variant: '5m',
+          variant: '5m-fp16',
+          source: loadedSource,
         });
         return;
       }
 
-      if (maiaInstance) {
-        await maiaInstance.close();
-        maiaInstance = null;
+      if (session) {
+        await session.release();
+        session = null;
         loadedSha256 = null;
         loadedBytes = 0;
       }
 
-      const bytes = msg.customBytes
-        ? msg.customBytes
-        : await fetchModelBytesWithProgress(msg.id, msg.modelUrl, msg.expectedBytes);
+      let verifiedBytes: ArrayBuffer | null = null;
+      let actualSha = '';
+      let source: Maia3ModelSource = 'local';
+      const attemptErrors: string[] = [];
 
-      if (bytes.byteLength !== msg.expectedBytes) {
-        throw new Error(
-          `Integrity check failed: expected ${msg.expectedBytes.toLocaleString()} bytes, received ${bytes.byteLength.toLocaleString()} bytes.`
+      if (msg.customBytes) {
+        actualSha = await verifyBytesAndSha(
+          msg.id,
+          msg.customBytes,
+          msg.expectedBytes,
+          msg.expectedSha256,
+          'Custom file'
         );
+        verifiedBytes = msg.customBytes;
+        source = 'custom';
+      } else {
+        // 1. Check CacheStorage first for instant zero-network repeat visits.
+        const cached = await readCachedModel(msg.id, msg.expectedBytes, msg.expectedSha256);
+        if (cached) {
+          verifiedBytes = cached.bytes;
+          actualSha = cached.sha256;
+          source = 'cache';
+        }
+
+        // 2. Try local bundled fp16 model URL (respects BASE_URL).
+        if (!verifiedBytes) {
+          try {
+            const localBuf = await fetchModelBytesWithProgress(
+              msg.id,
+              msg.modelUrl,
+              msg.expectedBytes,
+              'Local model',
+              false
+            );
+            actualSha = await verifyBytesAndSha(
+              msg.id,
+              localBuf,
+              msg.expectedBytes,
+              msg.expectedSha256,
+              'Local model'
+            );
+            verifiedBytes = localBuf;
+            source = 'local';
+            await writeCachedModel(localBuf, actualSha);
+          } catch (err) {
+            attemptErrors.push(err instanceof Error ? err.message : 'Local model unavailable');
+          }
+        }
+
+        // 3. Try verified CORS-enabled Hugging Face HTTPS fallback URL(s).
+        if (!verifiedBytes && msg.fallbackUrls && msg.fallbackUrls.length > 0) {
+          for (const remoteUrl of msg.fallbackUrls) {
+            try {
+              const remoteBuf = await fetchModelBytesWithProgress(
+                msg.id,
+                remoteUrl,
+                msg.expectedBytes,
+                'Hugging Face CDN',
+                true
+              );
+              actualSha = await verifyBytesAndSha(
+                msg.id,
+                remoteBuf,
+                msg.expectedBytes,
+                msg.expectedSha256,
+                'Hugging Face CDN'
+              );
+              verifiedBytes = remoteBuf;
+              source = 'cdn';
+              await writeCachedModel(remoteBuf, actualSha);
+              break;
+            } catch (err) {
+              attemptErrors.push(err instanceof Error ? err.message : 'Remote download failed');
+            }
+          }
+        }
       }
 
-      post({
-        type: 'progress',
-        id: msg.id,
-        phase: 'verifying',
-        loaded: bytes.byteLength,
-        total: msg.expectedBytes,
-        message: 'Verifying SHA-256 checksum...',
-      });
-
-      const actualSha = await computeSha256Hex(bytes);
-      const expectedSha = msg.expectedSha256.trim().toLowerCase();
-      if (!expectedSha || actualSha !== expectedSha) {
+      if (!verifiedBytes) {
         throw new Error(
-          `Integrity check failed: SHA-256 mismatch (got ${actualSha.slice(0, 12)}..., expected ${expectedSha.slice(0, 12)}...).`
+          `Unable to load Maia-3 weights. ${attemptErrors.join(' | ') || 'No valid model source available.'}`
         );
       }
 
@@ -244,39 +606,42 @@ self.onmessage = async (ev: MessageEvent<Maia3WorkerInbound>) => {
         type: 'progress',
         id: msg.id,
         phase: 'initializing',
-        loaded: bytes.byteLength,
+        loaded: verifiedBytes.byteLength,
         total: msg.expectedBytes,
-        message: 'Initializing ONNX Runtime Web (single-threaded WASM)...',
+        message: 'Initializing Maia-3 WASM runtime...',
       });
 
       const wasmBase = msg.wasmPaths ?? '/models/ort/';
-      const wasmBinaryUrl = wasmBase.endsWith('.wasm')
-        ? wasmBase
-        : `${wasmBase.replace(/\/?$/, '/')}ort-wasm-simd-threaded.jsep.wasm`;
+      const cdnWasmUrl = msg.cdnWasmUrl ?? DEFAULT_CDN_WASM_URL;
+      const wasmBinaryUrl = await resolveWasmBinaryUrl(wasmBase, cdnWasmUrl);
+      const isCrossOriginIsolated = self.crossOriginIsolated === true;
 
-      const nextInstance = new Maia3({
-        variant: '5m',
-        modelBytes: bytes,
+      ort.env.wasm.simd = true;
+      ort.env.wasm.numThreads = isCrossOriginIsolated ? 1 : 1;
+      ort.env.wasm.proxy = false;
+      ort.env.wasm.wasmPaths = { wasm: wasmBinaryUrl };
+
+      // graphOptimizationLevel: 'basic' is required for fp16 cast boundaries across ORT versions.
+      const nextSession = await ort.InferenceSession.create(new Uint8Array(verifiedBytes), {
         executionProviders: ['wasm'],
-        numThreads: 1,
-        simd: true,
-        proxy: false,
-        wasmPaths: { wasm: wasmBinaryUrl } as unknown as string,
-        temperature: 0,
-        topK: 5,
+        graphOptimizationLevel: 'basic',
       });
 
-      await nextInstance.load();
-      maiaInstance = nextInstance;
+      // Pre-warm WASM kernels in the background so the player's first move replies immediately.
+      await warmupSession(nextSession);
+
+      session = nextSession;
       loadedSha256 = actualSha;
-      loadedBytes = bytes.byteLength;
+      loadedBytes = verifiedBytes.byteLength;
+      loadedSource = source;
 
       post({
         type: 'loaded',
         id: msg.id,
         bytes: loadedBytes,
         sha256: loadedSha256,
-        variant: '5m',
+        variant: '5m-fp16',
+        source,
       });
     } catch (err) {
       post({
@@ -291,63 +656,25 @@ self.onmessage = async (ev: MessageEvent<Maia3WorkerInbound>) => {
 
   if (msg.type === 'predict') {
     try {
-      if (!maiaInstance || !maiaInstance.isLoaded()) {
+      if (!session) {
         throw new Error('Maia-3 model is not loaded yet.');
       }
 
       const selfElo = clampMaiaElo(msg.selfElo);
       const oppoElo = clampMaiaElo(msg.oppoElo);
-
-      // maia3-js throws if both priorFens and priorMoves are supplied.
-      const input = msg.priorMoves && msg.priorMoves.length > 0
-        ? {
-            fen: msg.fen,
-            priorMoves: msg.priorMoves,
-            ...(msg.baseFen ? { baseFen: msg.baseFen } : {}),
-            selfElo,
-            oppoElo,
-            temperature: msg.temperature ?? 0,
-            topK: msg.topK ?? 5,
-          }
-        : msg.priorFens && msg.priorFens.length > 0
-        ? {
-            fen: msg.fen,
-            priorFens: msg.priorFens,
-            selfElo,
-            oppoElo,
-            temperature: msg.temperature ?? 0,
-            topK: msg.topK ?? 5,
-          }
-        : {
-            fen: msg.fen,
-            selfElo,
-            oppoElo,
-            temperature: msg.temperature ?? 0,
-            topK: msg.topK ?? 5,
-          };
-
-      const result = await maiaInstance.predict(input);
-
-      if (!validateLegalMoveUci(msg.fen, result.bestMove)) {
-        const fallbackCandidate = result.candidates.find((c) => validateLegalMoveUci(msg.fen, c.uci));
-        if (!fallbackCandidate) {
-          throw new Error(`Maia-3 returned an illegal move (${result.bestMove}).`);
-        }
-        post({
-          type: 'prediction',
-          id: msg.id,
-          bestMoveUci: fallbackCandidate.uci,
-          winProbability: result.winProbability,
-          wdl: result.wdl,
-          candidates: result.candidates,
-        });
-        return;
-      }
+      const result = await runFp16Inference(
+        session,
+        msg.fen,
+        selfElo,
+        oppoElo,
+        msg.temperature ?? 0,
+        msg.topK ?? 5
+      );
 
       post({
         type: 'prediction',
         id: msg.id,
-        bestMoveUci: result.bestMove,
+        bestMoveUci: result.bestMoveUci,
         winProbability: result.winProbability,
         wdl: result.wdl,
         candidates: result.candidates,

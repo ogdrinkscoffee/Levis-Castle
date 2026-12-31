@@ -221,3 +221,130 @@ pub fn sm2_next(
         due_epoch_day: today_epoch_day.saturating_add(i64::from(new_interval)),
     })
 }
+
+/// Game phase bucket for phase-by-phase accuracy reporting.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum GamePhase {
+    /// Early opening moves (plies 0..20 with plenty of material).
+    Opening,
+    /// Complex middlegame battle.
+    Middlegame,
+    /// Reduced-material endgame (non-king pieces totaling `<= 14` points per side avg).
+    Endgame,
+}
+
+/// Input sample for computing multi-phase accuracy and estimated game strength.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ReviewedMoveSample {
+    /// Zero-based half-move index.
+    pub ply: usize,
+    /// True when played by White.
+    pub is_white: bool,
+    /// Phase label determined from board material and ply.
+    pub phase: GamePhase,
+    /// Non-negative centipawn loss (clamped).
+    pub cp_loss: f64,
+    /// Win-probability drop (`0.0..=1.0`).
+    pub win_prob_loss: f64,
+}
+
+/// Per-phase accuracy and average centipawn loss summary.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PhaseAccuracySummary {
+    /// Number of moves sampled in this phase.
+    pub move_count: usize,
+    /// Average centipawn loss.
+    pub acpl: f64,
+    /// Percentage accuracy (`0.0..=100.0`).
+    pub accuracy: f64,
+}
+
+/// Complete game accuracy breakdown by phase plus rough estimated playing strength.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct GameAccuracyReport {
+    /// Overall accuracy across all moves (`0.0..=100.0`).
+    pub overall_accuracy: f64,
+    /// Overall average centipawn loss.
+    pub overall_acpl: f64,
+    /// Rough performance Elo estimate derived from ACPL (`400..=3000`).
+    pub estimated_elo: u16,
+    /// Opening phase summary.
+    pub opening: PhaseAccuracySummary,
+    /// Middlegame phase summary.
+    pub middlegame: PhaseAccuracySummary,
+    /// Endgame phase summary.
+    pub endgame: PhaseAccuracySummary,
+}
+
+/// Estimates game phase from move number and total non-king material points on the board.
+#[must_use]
+pub const fn detect_game_phase(ply: usize, total_non_king_material: u32) -> GamePhase {
+    if total_non_king_material <= 24 {
+        GamePhase::Endgame
+    } else if ply < 20 {
+        GamePhase::Opening
+    } else {
+        GamePhase::Middlegame
+    }
+}
+
+/// Computes overall and per-phase accuracy, ACPL, and estimated strength for one side.
+#[must_use]
+pub fn compute_phase_accuracy_report(samples: &[ReviewedMoveSample]) -> GameAccuracyReport {
+    let summarize = |iter: Vec<&ReviewedMoveSample>| -> PhaseAccuracySummary {
+        if iter.is_empty() {
+            return PhaseAccuracySummary {
+                move_count: 0,
+                acpl: 0.0,
+                accuracy: 0.0,
+            };
+        }
+        let count = iter.len();
+        let sum_cp: f64 = iter.iter().map(|s| s.cp_loss.max(0.0).min(1500.0)).sum();
+        let sum_acc: f64 = iter
+            .iter()
+            .map(|s| (103.1668 * (-4.0 * s.win_prob_loss.max(0.0)).exp() - 3.1668).clamp(0.0, 100.0))
+            .sum();
+        PhaseAccuracySummary {
+            move_count: count,
+            acpl: sum_cp / (count as f64),
+            accuracy: (sum_acc / (count as f64)).clamp(0.0, 100.0),
+        }
+    };
+
+    let all = summarize(samples.iter().collect());
+    let opening = summarize(
+        samples
+            .iter()
+            .filter(|s| s.phase == GamePhase::Opening)
+            .collect(),
+    );
+    let middlegame = summarize(
+        samples
+            .iter()
+            .filter(|s| s.phase == GamePhase::Middlegame)
+            .collect(),
+    );
+    let endgame = summarize(
+        samples
+            .iter()
+            .filter(|s| s.phase == GamePhase::Endgame)
+            .collect(),
+    );
+
+    let est_raw = if all.move_count == 0 {
+        1200.0
+    } else {
+        (2850.0 - 11.5 * all.acpl.sqrt().powf(1.55)).clamp(400.0, 3000.0)
+    };
+
+    GameAccuracyReport {
+        overall_accuracy: all.accuracy,
+        overall_acpl: all.acpl,
+        estimated_elo: est_raw.round() as u16,
+        opening,
+        middlegame,
+        endgame,
+    }
+}
+

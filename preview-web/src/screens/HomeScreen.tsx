@@ -11,7 +11,6 @@ import {
   History,
   Play,
   Puzzle,
-  Scale,
   ShieldCheck,
   Swords,
   Trophy,
@@ -28,6 +27,7 @@ import { CountUpNumber } from '../components/ParlorMotion';
 import { formatClockMs } from '../core/parlorData';
 import { effectiveStreak, localEpochDay } from '../core/reviewAndTraining';
 import type { ActiveGameRecord, PersistedWorkspace, PickerPreferences } from '../core/storage';
+import { resolveEffectiveBoardPalette } from '../core/themeTriads';
 
 export type NavRoute =
   | 'home'
@@ -35,6 +35,7 @@ export type NavRoute =
   | 'review'
   | 'history'
   | 'training'
+  | 'studies'
   | 'editor'
   | 'stats'
   | 'settings';
@@ -46,7 +47,7 @@ export interface HomeScreenProps {
   onResumeActive: () => void;
   onNavigate: (route: NavRoute) => void;
   onAnalyzeFen: (fen: string) => void;
-  onOpenLicenses: () => void;
+  onOpenLicenses?: () => void;
 }
 
 interface ClassicOpeningDef {
@@ -119,7 +120,7 @@ const WORKBENCH_ITEMS: ReadonlyArray<{
     route: 'review',
     category: 'Analysis',
     title: 'Game Review and Eval Bar',
-    description: 'Move-by-move accuracy and analysis powered locally on your device.',
+    description: 'Move-by-move accuracy and evaluation for your games.',
     icon: Cpu,
   },
   {
@@ -133,7 +134,7 @@ const WORKBENCH_ITEMS: ReadonlyArray<{
     route: 'editor',
     category: 'Studio',
     title: 'Board Editor',
-    description: 'Set up custom positions with instant legality checks and FEN tools.',
+    description: 'Set up custom positions and share them easily.',
     icon: Grid,
   },
   {
@@ -152,9 +153,9 @@ const WORKBENCH_ITEMS: ReadonlyArray<{
   },
   {
     route: 'settings',
-    category: 'System',
-    title: 'Settings, Packs and Backup',
-    description: 'Themes, engine packs, legal notices, and local data backup.',
+    category: 'Preferences',
+    title: 'Settings',
+    description: 'Themes, board styles, sound, and preferences.',
     icon: ShieldCheck,
   },
 ];
@@ -171,7 +172,10 @@ export function HomeScreen({
   const active: ActiveGameRecord | null = workspace.activeGame;
   const streakNow = effectiveStreak(workspace.puzzles.streak, localEpochDay());
   const streakUnit = streakNow === 1 ? 'day' : 'days';
-  const boardPalette = workspace.settings.boardPalette;
+  const boardPalette = resolveEffectiveBoardPalette(
+    workspace.settings.theme,
+    workspace.settings.boardPalette
+  );
 
   const [openingId, setOpeningId] = useState<string>(CLASSIC_OPENINGS[0].id);
   const openingMap = useMemo(() => {
@@ -234,8 +238,8 @@ export function HomeScreen({
             </h1>
 
             <p className="max-w-xl text-sm leading-relaxed text-[var(--color-ivory-muted)] sm:text-[15px]">
-              Classical offline parlor chess with a local chess engine, move-by-move analysis, rated
-              puzzles, and opening practice — saved privately in your browser.
+              Classical chess with live play, move-by-move review, rated puzzles, and opening
+              practice.
             </p>
 
             {/* Compact Tactile Quick-Action Chips */}
@@ -313,7 +317,7 @@ export function HomeScreen({
                 unitClassName="ml-1.5 text-sm font-medium text-[var(--color-ivory-subtle)]"
               />
             </p>
-            <p className="mt-1.5 text-[11px] text-[var(--color-ivory-subtle)]">Local record</p>
+            <p className="mt-1.5 text-[11px] text-[var(--color-ivory-subtle)]">Current streak</p>
           </div>
         </TiltHardwareCard>
 
@@ -424,7 +428,7 @@ export function HomeScreen({
               </h2>
               <span className="hidden items-center gap-1.5 text-xs text-[var(--color-ivory-subtle)] sm:inline-flex">
                 <Swords className="h-3.5 w-3.5 text-[var(--color-brass-text)]" aria-hidden="true" />
-                Local engine
+                Bot
               </span>
             </div>
             <BotPicker
@@ -579,7 +583,7 @@ export function HomeScreen({
               Parlor workbench
             </h2>
             <p className="text-sm text-[var(--color-ivory-muted)]">
-              Everything stays saved privately in your browser and runs locally on your device.
+              Review games, practice tactics, and customize your board.
             </p>
           </div>
           <p className="hidden items-center gap-1.5 text-xs text-[var(--color-ivory-subtle)] sm:inline-flex">
@@ -626,37 +630,6 @@ export function HomeScreen({
           })}
         </div>
       </section>
-
-      {/* 5. Closing Parlor Footer Bar */}
-      <footer
-        data-testid="parlor-footer"
-        className="lr-stage-in lr-delay-4 flex flex-col items-center justify-between gap-3 border-t border-[var(--color-parlor-border)] pt-5 pb-2 text-xs text-[var(--color-ivory-subtle)] sm:flex-row"
-      >
-        <div className="flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 sm:justify-start">
-          <span className="font-display text-sm font-bold text-[var(--color-ivory)]">
-            Levi&apos;s Castle
-          </span>
-          <span aria-hidden="true">·</span>
-          <span>Saved privately in your browser</span>
-        </div>
-
-        <div className="flex flex-wrap items-center justify-center gap-3">
-          <span className="hidden items-center gap-1.5 sm:inline-flex">
-            <kbd className="lr-recessed-well font-mono-tabular rounded px-1.5 py-0.5 text-[10px] text-[var(--color-ivory)]">
-              Ctrl+K
-            </kbd>
-            <span>Quick search</span>
-          </span>
-          <button
-            type="button"
-            onClick={onOpenLicenses}
-            className="inline-flex items-center gap-1.5 font-medium text-[var(--color-ivory-muted)] underline-offset-4 hover:text-[var(--color-brass-text)] hover:underline"
-          >
-            <Scale className="h-3.5 w-3.5" aria-hidden="true" />
-            Legal &amp; Licenses
-          </button>
-        </div>
-      </footer>
     </div>
   );
 }

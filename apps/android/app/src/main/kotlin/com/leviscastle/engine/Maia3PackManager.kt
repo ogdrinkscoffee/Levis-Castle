@@ -59,9 +59,9 @@ class Maia3PackManager(
     @Volatile
     private var ortSession: OrtSession? = null
 
-    fun modelDestinationFile(): File {
+    fun modelDestinationFile(filename: String = DEFAULT_MODEL_FILENAME): File {
         val dir = File(appContext.filesDir, "models").also { it.mkdirs() }
-        return File(dir, "maia3_5m.onnx")
+        return File(dir, filename)
     }
 
     suspend fun inspectManifestAndWeights(): Maia3PackState = withContext(Dispatchers.IO) {
@@ -72,7 +72,7 @@ class Maia3PackManager(
         } catch (_: Exception) {
             return@withContext Maia3PackState.LockedManifest(
                 statusCode = "MANIFEST_UNREADABLE",
-                reason = "Model manifest could not be read from app assets; Maia-3 stays locked.",
+                reason = "Model configuration could not be read; Maia-3 is unavailable right now.",
                 expectedBytes = config.maia3ExpectedBytes,
             )
         }
@@ -80,27 +80,28 @@ class Maia3PackManager(
         val models = manifestObj.optJSONArray("models")
         val maia = (0 until (models?.length() ?: 0))
             .mapNotNull { models?.optJSONObject(it) }
-            .firstOrNull { it.optString("id") == "maia3_5m" }
+            .firstOrNull { it.optString("id") == MANIFEST_MODEL_ID }
             ?: return@withContext Maia3PackState.LockedManifest(
                 statusCode = "MANIFEST_MISSING_ENTRY",
-                reason = "maia3_5m entry missing from manifest.json; Maia-3 stays locked.",
+                reason = "Maia-3 configuration entry ($MANIFEST_MODEL_ID) is missing; Maia-3 is unavailable.",
                 expectedBytes = config.maia3ExpectedBytes,
             )
 
         val enabled = maia.optBoolean("enabled", false)
         val sha256 = if (maia.isNull("sha256")) null else maia.optString("sha256").trim()
         val expectedBytes = maia.optLong("expectedBytes", config.maia3ExpectedBytes)
+        val modelFilename = maia.optString("filename", DEFAULT_MODEL_FILENAME).ifBlank { DEFAULT_MODEL_FILENAME }
         val status = maia.optString("status", "LOCKED")
 
         if (!enabled || sha256.isNullOrEmpty() || !SHA256_REGEX.matches(sha256)) {
             return@withContext Maia3PackState.LockedManifest(
                 statusCode = status,
-                reason = "Maia-3 weights stay locked fail-closed until official upstream SHA-256 and weight license are verified in manifest.json.",
+                reason = "Maia-3 weights are unavailable right now.",
                 expectedBytes = expectedBytes,
             )
         }
 
-        val weightsFile = modelDestinationFile()
+        val weightsFile = modelDestinationFile(modelFilename)
         if (!weightsFile.exists()) {
             return@withContext Maia3PackState.MissingWeights(
                 expectedSha256 = sha256,
@@ -197,7 +198,7 @@ class Maia3PackManager(
                     CoreAppException(
                         code = "MODEL_WEIGHTS_MISSING",
                         category = "NotFound",
-                        userMessage = "Import the verified maia3_5m.onnx (${packState.expectedBytes} B) file in Settings -> Pack Manager.",
+                        userMessage = "Maia-3 weights are not installed yet (${packState.expectedBytes} B). Import $DEFAULT_MODEL_FILENAME in Settings.",
                         retryable = false,
                         traceId = "maia3-missing",
                     ),
@@ -268,6 +269,8 @@ class Maia3PackManager(
     }
 
     companion object {
+        const val MANIFEST_MODEL_ID = "maia3_5m_fp16"
+        const val DEFAULT_MODEL_FILENAME = "maia3-5m.fp16.onnx"
         private val SHA256_REGEX = Regex("^[0-9a-fA-F]{64}$")
     }
 }

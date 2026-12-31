@@ -4,23 +4,24 @@
 //! Zero fake live rows (`RULE-03`), zero `.unwrap()`, `.expect()`, `panic!()`, or `unsafe`.
 
 use chess_core::{GameOutcome, parse_fen_strict, win_probability_from_cp};
-use engine_host::storage::SyncRepository;
 use iced::widget::{button, column, container, row, scrollable, svg, text, text_input};
 use iced::{Alignment, Border, Element, Length};
 use shakmaty::san::SanPlus;
 use shakmaty::{Chess, Color, Piece, Position, Role};
 
-use crate::app_state::{LegalDocTab, Message, ParlorApp, StudioMode, format_clock_ms};
-use crate::board::{BoardViewState, piece_svg_path};
+use crate::app_state::{LegalDocTab, Message, ParlorApp, format_clock_ms};
+use crate::board::{BoardViewState, themed_piece_svg_bytes};
 use crate::chrome::{raised_panel_style, recessed_well_style, tactile_button_style};
 use crate::components::{move_tier_chip, side_name, view_board_2d, view_engine_picker};
 use crate::layout::{LayoutSnapshot, ShellRoute};
 use crate::legal_texts::{
-    EU_AI_ACT_DISCLOSURE, LICENSE_SUMMARY, PRIVACY_POLICY_TEXT, SOURCE_REPO_URL,
+    LICENSE_SUMMARY, PRIVACY_POLICY_TEXT, SOURCE_REPO_URL,
     TERMS_OF_SERVICE_TEXT, THIRD_PARTY_NOTICES_SUMMARY,
 };
 use crate::motion::KingCueState;
-use crate::theme::{MIN_TOUCH_TARGET_PX, ParlorPalette, ParlorTheme, RADIUS_SM};
+use crate::theme::{
+    BoardPaletteChoice, MIN_TOUCH_TARGET_PX, ParlorPalette, ParlorTheme, RADIUS_SM,
+};
 
 /// Primary Home Dashboard (`ACT-064`, SQLite Resume card + live stats + 2D preview).
 pub fn view_home<'a>(
@@ -63,7 +64,7 @@ pub fn view_home<'a>(
         .into(),
         None => container(
             column![
-                text("No unfinished local games").size(15).color(pal.fg_primary),
+                text("No unfinished games").size(15).color(pal.fg_primary),
                 text("Start a game against Maia-3, Stockfish 19, a Parlor Bot, or Pass & Play.")
                     .size(13)
                     .color(pal.fg_secondary),
@@ -81,10 +82,10 @@ pub fn view_home<'a>(
     };
 
     let quick_tiles = row![
-        quick_tile("Play vs AI", "Maia-3 & Stockfish 19", ShellRoute::Play, pal),
-        quick_tile("Game Review", "9-tier accuracy analysis", ShellRoute::Review, pal),
-        quick_tile("Board Editor", "Strict FEN setup", ShellRoute::Editor, pal),
-        quick_tile("PGN History", "Import & export bundles", ShellRoute::History, pal),
+        quick_tile("Play vs Bot", "Maia-3 & Stockfish 19", ShellRoute::Play, pal),
+        quick_tile("Game Review", "Move-by-move accuracy", ShellRoute::Review, pal),
+        quick_tile("Board Editor", "Set up positions", ShellRoute::Editor, pal),
+        quick_tile("Game History", "Import & export PGNs", ShellRoute::History, pal),
     ]
     .spacing(8);
 
@@ -219,7 +220,7 @@ pub fn view_play<'a>(
         match app.session.state.outcome() {
             GameOutcome::Ongoing => format!("{} to move", side_name(app.session.state.turn())),
             GameOutcome::Checkmate { winner } => format!("Checkmate — {} wins", side_name(winner)),
-            GameOutcome::Draw { reason } => format!("Draw ({reason:?})"),
+            GameOutcome::Draw { .. } => "Draw".to_owned(),
         }
     };
 
@@ -262,7 +263,7 @@ pub fn view_play<'a>(
         && app.session.state.turn() != app.session.human_side
     {
         controls = controls.push(
-            button(text("Request Engine Move").size(12))
+            button(text("Try again").size(12))
                 .height(MIN_TOUCH_TARGET_PX)
                 .style(tactile_button_style(pal, true))
                 .on_press(Message::TriggerEngineReply),
@@ -270,7 +271,7 @@ pub fn view_play<'a>(
     }
 
     let coord_bar = row![
-        text_input("Move (SAN e.g. Nf3, UCI e2e4, or square e2)", &app.board_view.coordinate_input)
+        text_input("Move (e.g. Nf3 or e2e4)", &app.board_view.coordinate_input)
             .on_input(Message::CoordinateInputChanged)
             .on_submit(Message::SubmitCoordinateInput)
             .padding(10)
@@ -284,34 +285,20 @@ pub fn view_play<'a>(
     .spacing(8)
     .align_y(Alignment::Center);
 
-    let mut studio = column![
+    let studio = column![
         row![
             text(top_player).size(14).color(pal.fg_primary),
             text(outcome_text).size(13).color(pal.accent_primary),
         ]
         .spacing(16)
         .align_y(Alignment::Center),
+        board_el,
+        text(bottom_player).size(14).color(pal.fg_primary),
+        controls,
+        coord_bar,
     ]
     .spacing(10)
     .align_x(Alignment::Center);
-
-    if app.session.mode == StudioMode::Engine {
-        studio = studio.push(
-            container(
-                text(EU_AI_ACT_DISCLOSURE)
-                    .size(11)
-                    .color(pal.fg_secondary),
-            )
-            .padding([4, 8])
-            .style(recessed_well_style(pal)),
-        );
-    }
-
-    studio = studio
-        .push(board_el)
-        .push(text(bottom_player).size(14).color(pal.fg_primary))
-        .push(controls)
-        .push(coord_bar);
 
     container(scrollable(studio).height(Length::Fill))
         .width(Length::Fill)
@@ -516,7 +503,7 @@ pub fn view_review<'a>(
     .spacing(6);
 
     let header = row![
-        button(text("Run Stockfish 19 Review").size(13))
+        button(text("Review game").size(13))
             .height(MIN_TOUCH_TARGET_PX)
             .style(tactile_button_style(pal, true))
             .on_press(Message::RunGameReview),
@@ -539,6 +526,25 @@ pub fn view_review<'a>(
                     .color(pal.fg_primary),
                 header,
                 text(app.review_status.as_str()).size(12).color(pal.fg_secondary),
+                container(
+                    column![
+                        text(
+                            app.review_phase_summary()
+                                .unwrap_or_else(|| "Run Review to see phase accuracy and estimated strength.".to_owned())
+                        )
+                        .size(12)
+                        .color(pal.fg_primary),
+                        text(
+                            app.current_review_explanation()
+                                .unwrap_or_else(|| "Step to any move to view tactical notes.".to_owned())
+                        )
+                        .size(12)
+                        .color(pal.fg_secondary),
+                    ]
+                    .spacing(4),
+                )
+                .padding(8)
+                .style(recessed_well_style(pal)),
                 row![
                     eval_bar,
                     column![board_el, scrub_controls].spacing(8).align_x(Alignment::Center),
@@ -571,9 +577,8 @@ pub fn view_puzzles<'a>(
         row![
             text("Rated Tactical Puzzles").size(18).color(pal.fg_primary),
             text(format!(
-                "Glicko-2: {:.0} (RD {:.0})  |  Streak: {}d (Best {}d)",
+                "Rating: {:.0}  |  Streak: {}d (Best {}d)",
                 app.puzzle_rating.rating,
-                app.puzzle_rating.rd,
                 app.daily_streak.current,
                 app.daily_streak.longest
             ))
@@ -602,8 +607,8 @@ pub fn view_puzzles<'a>(
         ));
         col = col.push(
             text(format!(
-                "Puzzle #{} ({} Elo) — Themes: {} — License: {}",
-                puz.id, puz.rating, puz.themes, puz.source_license
+                "Puzzle #{} ({} Elo) — Themes: {}",
+                puz.id, puz.rating, puz.themes
             ))
             .size(12)
             .color(pal.fg_secondary),
@@ -646,8 +651,8 @@ pub fn view_puzzles<'a>(
         col = col.push(
             container(
                 column![
-                    text("No verified CC0 puzzle packs installed yet").size(15).color(pal.fg_primary),
-                    text("Per RULE-03, Levi's Castle never bundles fake puzzles. Import an external CC0-1.0 Lichess puzzle JSON array below.")
+                    text("No puzzle pack installed yet").size(15).color(pal.fg_primary),
+                    text("Import a puzzle JSON array below to start practicing tactics.")
                         .size(13)
                         .color(pal.fg_secondary),
                 ]
@@ -662,15 +667,15 @@ pub fn view_puzzles<'a>(
     col = col.push(
         container(
             column![
-                text("Import Verified CC0-1.0 Puzzle JSON").size(13).color(pal.fg_primary),
+                text("Import puzzle pack").size(13).color(pal.fg_primary),
                 text_input(
-                    "[{\"id\":\"p1\",\"fen\":\"...\",\"solution_uci\":\"e2e4\",\"rating\":1400,\"themes\":\"opening\",\"source_license\":\"CC0-1.0\"}]",
+                    "Paste puzzle JSON array...",
                     &app.puzzle_pack_json_input
                 )
                 .on_input(Message::PuzzlePackJsonChanged)
                 .padding(10)
                 .size(12),
-                button(text("Verify & Import Puzzles").size(13))
+                button(text("Import puzzles").size(13))
                     .height(MIN_TOUCH_TARGET_PX)
                     .style(tactile_button_style(pal, false))
                     .on_press(Message::ImportVerifiedPuzzleJson),
@@ -693,7 +698,7 @@ pub fn view_puzzles<'a>(
 /// Openings Trainer view (`SM-2` spaced repetition + user PGN import, `RULE-03` empty state).
 pub fn view_openings<'a>(app: &'a ParlorApp, pal: ParlorPalette) -> Element<'a, Message> {
     let mut col = column![
-        text("Opening Repertoire Trainer (SM-2)").size(18).color(pal.fg_primary),
+        text("Opening Repertoire Trainer").size(18).color(pal.fg_primary),
     ]
     .spacing(12);
 
@@ -702,7 +707,7 @@ pub fn view_openings<'a>(app: &'a ParlorApp, pal: ParlorPalette) -> Element<'a, 
             container(
                 column![
                     text("No opening lines imported yet").size(15).color(pal.fg_primary),
-                    text("Import any valid PGN opening line below to start SM-2 spaced repetition intervals.")
+                    text("Import any valid PGN opening line below to start spaced repetition practice.")
                         .size(13)
                         .color(pal.fg_secondary),
                 ]
@@ -718,8 +723,8 @@ pub fn view_openings<'a>(app: &'a ParlorApp, pal: ParlorPalette) -> Element<'a, 
             let active = idx == app.selected_opening_index;
             list = list.push(
                 button(text(format!(
-                    "{} — reps: {} | interval: {}d | ease: {:.2}",
-                    line.line_id, line.repetitions, line.interval_days, line.ease_factor
+                    "{} — reps: {} | next: {}d",
+                    line.line_id, line.repetitions, line.interval_days
                 )).size(12))
                     .width(Length::Fill)
                     .style(tactile_button_style(pal, active))
@@ -812,11 +817,19 @@ pub fn view_editor<'a>(
         let p = Piece { color: Color::White, role: r };
         let active = app.editor_brush == Some(p);
         w_row = w_row.push(
-            button(svg(svg::Handle::from_path(piece_svg_path(Color::White, r))).width(Length::Fixed(28.0)).height(Length::Fixed(28.0)))
-                .width(MIN_TOUCH_TARGET_PX)
-                .height(MIN_TOUCH_TARGET_PX)
-                .style(tactile_button_style(pal, active))
-                .on_press(Message::SelectEditorPiece(Some(p))),
+            button(
+                svg(svg::Handle::from_memory(themed_piece_svg_bytes(
+                    Color::White,
+                    r,
+                    pal.piece_palette,
+                )))
+                .width(Length::Fixed(28.0))
+                .height(Length::Fixed(28.0)),
+            )
+            .width(MIN_TOUCH_TARGET_PX)
+            .height(MIN_TOUCH_TARGET_PX)
+            .style(tactile_button_style(pal, active))
+            .on_press(Message::SelectEditorPiece(Some(p))),
         );
     }
 
@@ -827,11 +840,19 @@ pub fn view_editor<'a>(
         let p = Piece { color: Color::Black, role: r };
         let active = app.editor_brush == Some(p);
         b_row = b_row.push(
-            button(svg(svg::Handle::from_path(piece_svg_path(Color::Black, r))).width(Length::Fixed(28.0)).height(Length::Fixed(28.0)))
-                .width(MIN_TOUCH_TARGET_PX)
-                .height(MIN_TOUCH_TARGET_PX)
-                .style(tactile_button_style(pal, active))
-                .on_press(Message::SelectEditorPiece(Some(p))),
+            button(
+                svg(svg::Handle::from_memory(themed_piece_svg_bytes(
+                    Color::Black,
+                    r,
+                    pal.piece_palette,
+                )))
+                .width(Length::Fixed(28.0))
+                .height(Length::Fixed(28.0)),
+            )
+            .width(MIN_TOUCH_TARGET_PX)
+            .height(MIN_TOUCH_TARGET_PX)
+            .style(tactile_button_style(pal, active))
+            .on_press(Message::SelectEditorPiece(Some(p))),
         );
     }
     b_row = b_row.push(
@@ -883,7 +904,7 @@ pub fn view_editor<'a>(
     let validation_note = text(
         app.editor_validation_msg
             .as_deref()
-            .unwrap_or("Place pieces and validate FEN with chess-core."),
+            .unwrap_or("Place pieces on the board to set up a position."),
     )
     .size(12)
     .color(pal.fg_secondary);
@@ -891,7 +912,7 @@ pub fn view_editor<'a>(
     container(
         scrollable(
             column![
-                text("Board Editor & FEN Setup").size(18).color(pal.fg_primary),
+                text("Board Editor").size(18).color(pal.fg_primary),
                 board_el,
                 w_row,
                 b_row,
@@ -966,7 +987,7 @@ pub fn view_history<'a>(app: &'a ParlorApp, pal: ParlorPalette) -> Element<'a, M
 
     let pgn_box = container(
         column![
-            text("Import PGN (<= 5 MB, <= 1000 moves, <= 16 RAV depth)")
+            text("Import PGN")
                 .size(13)
                 .color(pal.fg_primary),
             text_input("Paste PGN text here...", &app.pgn_import_buffer)
@@ -986,7 +1007,7 @@ pub fn view_history<'a>(app: &'a ParlorApp, pal: ParlorPalette) -> Element<'a, M
 
     let export_box = container(
         column![
-            text("Export Local Bundle (games.pgn + data.json + manifest.json)")
+            text("Export games")
                 .size(13)
                 .color(pal.fg_primary),
             row![
@@ -995,7 +1016,7 @@ pub fn view_history<'a>(app: &'a ParlorApp, pal: ParlorPalette) -> Element<'a, M
                     .padding(10)
                     .size(12)
                     .width(Length::Fill),
-                button(text("Export Bundle").size(13))
+                button(text("Export").size(13))
                     .height(MIN_TOUCH_TARGET_PX)
                     .style(tactile_button_style(pal, false))
                     .on_press(Message::ExportBundleToDir),
@@ -1012,7 +1033,7 @@ pub fn view_history<'a>(app: &'a ParlorApp, pal: ParlorPalette) -> Element<'a, M
     container(
         scrollable(
             column![
-                text("Local Game History & PGN Archive").size(18).color(pal.fg_primary),
+                text("Game Archive").size(18).color(pal.fg_primary),
                 scrollable(games_col).height(Length::Fixed(240.0)),
                 pagination_row,
                 pgn_box,
@@ -1043,8 +1064,8 @@ pub fn view_stats<'a>(app: &'a ParlorApp, pal: ParlorPalette) -> Element<'a, Mes
         for s in &st.recent_snapshots {
             snaps = snaps.push(
                 text(format!(
-                    "{} | rating {:.0} (RD {:.0}) | streak {}/{}",
-                    s.metric_group, s.rating, s.rd, s.streak_current, s.streak_longest
+                    "{} | rating {:.0} | streak {}/{}",
+                    s.metric_group, s.rating, s.streak_current, s.streak_longest
                 ))
                 .size(12)
                 .color(pal.fg_primary),
@@ -1055,7 +1076,7 @@ pub fn view_stats<'a>(app: &'a ParlorApp, pal: ParlorPalette) -> Element<'a, Mes
     container(
         scrollable(
             column![
-                text("Local Statistics (SQLite Live Queries)").size(18).color(pal.fg_primary),
+                text("Statistics").size(18).color(pal.fg_primary),
                 row![
                     stat_pill("Total Games", format!("{}", st.total_games), pal),
                     stat_pill("Ongoing", format!("{}", st.ongoing), pal),
@@ -1068,7 +1089,7 @@ pub fn view_stats<'a>(app: &'a ParlorApp, pal: ParlorPalette) -> Element<'a, Mes
                     stat_pill("Puzzles Stored", format!("{}", st.puzzle_count), pal),
                     stat_pill("Puzzle Attempts", format!("{}", st.puzzle_attempts), pal),
                     stat_pill("Puzzles Solved", format!("{}", st.puzzle_solved), pal),
-                    stat_pill("Glicko-2 Rating", format!("{:.0}", st.puzzle_rating), pal),
+                    stat_pill("Puzzle Rating", format!("{:.0}", st.puzzle_rating), pal),
                     stat_pill("Opening Lines", format!("{}", st.opening_lines), pal),
                 ]
                 .spacing(8),
@@ -1101,17 +1122,38 @@ pub fn view_settings<'a>(
     pal: ParlorPalette,
     _snap: LayoutSnapshot,
 ) -> Element<'a, Message> {
+    let mut theme_row = row![text("Parlor theme:").size(12).color(pal.fg_secondary)]
+        .spacing(6)
+        .align_y(Alignment::Center);
+    for theme_opt in ParlorTheme::ALL {
+        let selected = app.theme_choice == theme_opt;
+        theme_row = theme_row.push(
+            button(text(theme_opt.label()).size(12))
+                .height(MIN_TOUCH_TARGET_PX)
+                .style(tactile_button_style(pal, selected))
+                .on_press(Message::SelectTheme(theme_opt)),
+        );
+    }
+
+    let mut board_row = row![text("Chessboard:").size(12).color(pal.fg_secondary)]
+        .spacing(6)
+        .align_y(Alignment::Center);
+    for board_opt in BoardPaletteChoice::ALL {
+        let selected = app.board_palette == board_opt;
+        board_row = board_row.push(
+            button(text(board_opt.label()).size(12))
+                .height(MIN_TOUCH_TARGET_PX)
+                .style(tactile_button_style(pal, selected))
+                .on_press(Message::SelectBoardPalette(board_opt)),
+        );
+    }
+
     let appearance = container(
         column![
             text("Appearance & Motion").size(15).color(pal.fg_primary),
+            theme_row,
+            board_row,
             row![
-                button(text(match app.theme_choice {
-                    ParlorTheme::Dark => "Theme: Parlor Dark",
-                    ParlorTheme::Light => "Theme: Parlor Light",
-                }).size(12))
-                    .height(MIN_TOUCH_TARGET_PX)
-                    .style(tactile_button_style(pal, false))
-                    .on_press(Message::ToggleTheme),
                 button(text(format!("Speed: {:?}", app.motion.speed)).size(12))
                     .height(MIN_TOUCH_TARGET_PX)
                     .style(tactile_button_style(pal, false))
@@ -1133,90 +1175,8 @@ pub fn view_settings<'a>(
     .padding(12)
     .style(recessed_well_style(pal));
 
-    let pack_manager = container(
-        column![
-            text("Pack Manager & Local Engine Paths").size(15).color(pal.fg_primary),
-            text(format!("Maia-3 (5m) state: {:?} — {}", app.engine.maia_state(), app.manifest_status_line()))
-                .size(12)
-                .color(pal.status_warn_fg),
-            text("Strict fail-closed rule: Maia-3 never silently falls back to Stockfish 19 when weights are locked.")
-                .size(11)
-                .color(pal.fg_secondary),
-            row![
-                text_input("Local path to verified maia3_5m.onnx", &app.maia_import_path_input)
-                    .on_input(Message::MaiaImportPathInputChanged)
-                    .padding(10)
-                    .size(12)
-                    .width(Length::Fill),
-                button(text("Verify & Import Maia-3").size(12))
-                    .height(MIN_TOUCH_TARGET_PX)
-                    .style(tactile_button_style(pal, false))
-                    .on_press(Message::ImportLocalMaia3Pack),
-            ]
-            .spacing(8)
-            .align_y(Alignment::Center),
-            text(format!("Stockfish 19 state: {:?} | Hash: {} MiB | Threads: {}", app.engine.stockfish_state(), app.engine.hash_mb(), app.engine.threads()))
-                .size(12)
-                .color(pal.fg_primary),
-            row![
-                button(text("Hash 64 MiB").size(12)).height(MIN_TOUCH_TARGET_PX).style(tactile_button_style(pal, app.engine.hash_mb() == 64)).on_press(Message::SetHashCap(64)),
-                button(text("Hash 256 MiB").size(12)).height(MIN_TOUCH_TARGET_PX).style(tactile_button_style(pal, app.engine.hash_mb() == 256)).on_press(Message::SetHashCap(256)),
-                button(text("1 Thread").size(12)).height(MIN_TOUCH_TARGET_PX).style(tactile_button_style(pal, app.engine.threads() == 1)).on_press(Message::SetThreadCap(1)),
-                button(text("2 Threads").size(12)).height(MIN_TOUCH_TARGET_PX).style(tactile_button_style(pal, app.engine.threads() == 2)).on_press(Message::SetThreadCap(2)),
-                button(text("4 Threads").size(12)).height(MIN_TOUCH_TARGET_PX).style(tactile_button_style(pal, app.engine.threads() == 4)).on_press(Message::SetThreadCap(4)),
-            ]
-            .spacing(6),
-            row![
-                text_input("Local path to Stockfish 19 binary", &app.stockfish_path_input)
-                    .on_input(Message::StockfishPathInputChanged)
-                    .padding(10)
-                    .size(12)
-                    .width(Length::Fill),
-                button(text("Set Stockfish Binary").size(12))
-                    .height(MIN_TOUCH_TARGET_PX)
-                    .style(tactile_button_style(pal, false))
-                    .on_press(Message::ApplyStockfishPath),
-            ]
-            .spacing(8)
-            .align_y(Alignment::Center),
-        ]
-        .spacing(8),
-    )
-    .width(Length::Fill)
-    .padding(12)
-    .style(recessed_well_style(pal));
-
-    let sync_and_diag = container(
-        column![
-            text(format!(
-                "Local Storage & Diagnostics (Sync: {:?}, pending: {})",
-                app.sync_adapter.status(),
-                app.sync_adapter.pending_changes()
-            ))
-            .size(14)
-            .color(pal.fg_primary),
-            row![
-                text_input("Redacted diagnostics output path", &app.diag_export_path_input)
-                    .on_input(Message::DiagExportPathChanged)
-                    .padding(10)
-                    .size(12)
-                    .width(Length::Fill),
-                button(text("Export Redacted Diagnostics").size(12))
-                    .height(MIN_TOUCH_TARGET_PX)
-                    .style(tactile_button_style(pal, false))
-                    .on_press(Message::ExportRedactedDiagnostics),
-            ]
-            .spacing(8)
-            .align_y(Alignment::Center),
-        ]
-        .spacing(8),
-    )
-    .width(Length::Fill)
-    .padding(12)
-    .style(recessed_well_style(pal));
-
     let legal_tabs = row![
-        legal_tab_btn("Overview & Source", LegalDocTab::OverviewAndSource, app.legal_tab, pal),
+        legal_tab_btn("Overview", LegalDocTab::OverviewAndSource, app.legal_tab, pal),
         legal_tab_btn("AGPL-3.0-or-later", LegalDocTab::LicenseAgpl, app.legal_tab, pal),
         legal_tab_btn("Privacy Policy", LegalDocTab::PrivacyPolicy, app.legal_tab, pal),
         legal_tab_btn("Terms", LegalDocTab::TermsOfService, app.legal_tab, pal),
@@ -1226,7 +1186,7 @@ pub fn view_settings<'a>(
 
     let legal_body = match app.legal_tab {
         LegalDocTab::OverviewAndSource => {
-            format!("Source Code Repository: {SOURCE_REPO_URL}\n\nEU AI Act Article 50: {EU_AI_ACT_DISCLOSURE}")
+            format!("Source Code Repository: {SOURCE_REPO_URL}")
         }
         LegalDocTab::LicenseAgpl => LICENSE_SUMMARY.to_owned(),
         LegalDocTab::PrivacyPolicy => PRIVACY_POLICY_TEXT.to_owned(),
@@ -1236,7 +1196,7 @@ pub fn view_settings<'a>(
 
     let legal_box = container(
         column![
-            text("Legal, Source & EU AI Act Disclosures").size(15).color(pal.fg_primary),
+            text("About & Notices").size(15).color(pal.fg_primary),
             legal_tabs,
             text(legal_body).size(12).color(pal.fg_secondary),
         ]
@@ -1249,14 +1209,14 @@ pub fn view_settings<'a>(
     let wipe_zone = container(
         row![
             column![
-                text("Danger Zone — Erase All Local Data").size(14).color(pal.status_danger_fg),
-                text("Requires explicit checkbox + typed confirmation phrase. Keeps SQLite backups safe until confirmed.")
+                text("Reset game data").size(14).color(pal.status_danger_fg),
+                text("Permanently erases saved games, reviews, puzzles, openings, and settings after confirmation.")
                     .size(12)
                     .color(pal.fg_secondary),
             ]
             .spacing(4)
             .width(Length::Fill),
-            button(text("Erase All Local Data").size(13))
+            button(text("Reset game data").size(13))
                 .height(MIN_TOUCH_TARGET_PX)
                 .style(tactile_button_style(pal, true))
                 .on_press(Message::OpenWipeDialog),
@@ -1279,10 +1239,8 @@ pub fn view_settings<'a>(
     container(
         scrollable(
             column![
-                text("Settings & Pack Manager").size(18).color(pal.fg_primary),
+                text("Settings").size(18).color(pal.fg_primary),
                 appearance,
-                pack_manager,
-                sync_and_diag,
                 legal_box,
                 wipe_zone,
             ]

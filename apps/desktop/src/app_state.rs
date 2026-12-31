@@ -11,8 +11,9 @@ use chess_core::{
     AppError, BotDescriptor, ClockOutcome, ClockState, DailyStreak, EngineKind,
     GameOutcome, GameState, Glicko2Rating, MatchOutcome, PARLOR_BOTS, PgnGame, PgnNode,
     PremoveQueue, SevenTagRoster, Sm2Card, Sm2Quality, StrengthSelection, TimeControl,
-    clamp_maia3_elo, export_pgn, parse_fen_strict, parse_pgn, sm2_next, update_glicko2,
-    validate_board_editor_fen,
+    clamp_maia3_elo, classify_tactical_motifs, compute_phase_accuracy_report,
+    detect_game_phase, export_pgn, parse_fen_strict, parse_pgn, sm2_next, update_glicko2,
+    validate_board_editor_fen, ReviewedMoveSample, chess960_position,
 };
 use engine_host::engines::build_stockfish_strength_commands;
 use engine_host::packs::parse_manifest_fail_closed;
@@ -31,7 +32,7 @@ use crate::engine_worker::{DesktopEngineCoordinator, ReviewedMove, parse_move_ti
 use crate::layout::{SIDE_PANEL_DEFAULT_PX, SIDE_PANEL_MAX_PX, SIDE_PANEL_MIN_PX, SPLITTER_KEY_STEP_PX, ShellRoute};
 use crate::motion::{AnimationSpeed, ChoreographyEffect, KingCueState, MotionPreferences};
 use crate::states::WorkspaceUiState;
-use crate::theme::ParlorTheme;
+use crate::theme::{BoardPaletteChoice, ParlorTheme};
 
 /// Tab selection inside the Merged Engine Picker (`ACT-066`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -143,11 +144,13 @@ pub enum LegalDocTab {
 pub enum PaletteCommand {
     Go(ShellRoute),
     NewEngineGame,
+    NewChess960Game,
     NewPassAndPlay,
     FlipBoard,
     UndoMove,
     ToggleZenMode,
     ToggleTheme,
+    SelectTheme(ParlorTheme),
     CycleSpeed,
     OpenPackManager,
     OpenLegal,
@@ -155,7 +158,7 @@ pub enum PaletteCommand {
 
 impl PaletteCommand {
     /// Complete ordered command list shown inside Command Palette.
-    pub const ALL: [Self; 18] = [
+    pub const ALL: [Self; 24] = [
         Self::Go(ShellRoute::Home),
         Self::Go(ShellRoute::Play),
         Self::Go(ShellRoute::Review),
@@ -166,11 +169,17 @@ impl PaletteCommand {
         Self::Go(ShellRoute::Stats),
         Self::Go(ShellRoute::Settings),
         Self::NewEngineGame,
+        Self::NewChess960Game,
         Self::NewPassAndPlay,
         Self::FlipBoard,
         Self::UndoMove,
         Self::ToggleZenMode,
         Self::ToggleTheme,
+        Self::SelectTheme(ParlorTheme::Dark),
+        Self::SelectTheme(ParlorTheme::Light),
+        Self::SelectTheme(ParlorTheme::Midnight),
+        Self::SelectTheme(ParlorTheme::Tournament),
+        Self::SelectTheme(ParlorTheme::Slate),
         Self::CycleSpeed,
         Self::OpenPackManager,
         Self::OpenLegal,
@@ -181,23 +190,29 @@ impl PaletteCommand {
     pub const fn title(self) -> &'static str {
         match self {
             Self::Go(ShellRoute::Home) => "Go to Home Dashboard",
-            Self::Go(ShellRoute::Play) => "Go to Play & Engine Picker",
+            Self::Go(ShellRoute::Play) => "Go to Play",
             Self::Go(ShellRoute::Review) => "Go to Game Review",
             Self::Go(ShellRoute::Puzzles) => "Go to Rated Puzzles",
             Self::Go(ShellRoute::Openings) => "Go to Openings Trainer",
             Self::Go(ShellRoute::Editor) => "Go to Board Editor",
-            Self::Go(ShellRoute::History) => "Go to Game History & PGN",
-            Self::Go(ShellRoute::Stats) => "Go to Local Stats",
+            Self::Go(ShellRoute::History) => "Go to Game History",
+            Self::Go(ShellRoute::Stats) => "Go to Statistics",
             Self::Go(ShellRoute::Settings) => "Go to Settings",
-            Self::NewEngineGame => "Start New Game vs Engine / Bot",
-            Self::NewPassAndPlay => "Start Local Pass & Play (2P)",
+            Self::NewEngineGame => "Start New Game vs Bot",
+            Self::NewChess960Game => "Start Chess960 (Fischer Random)",
+            Self::NewPassAndPlay => "Start Pass & Play (2P)",
             Self::FlipBoard => "Flip Board",
             Self::UndoMove => "Undo / Takeback Last Move",
             Self::ToggleZenMode => "Toggle Zen Mode",
-            Self::ToggleTheme => "Toggle Theme (Parlor Dark / Parlor Light)",
+            Self::ToggleTheme => "Cycle Parlor Theme",
+            Self::SelectTheme(ParlorTheme::Dark) => "Theme: Parlor Dark",
+            Self::SelectTheme(ParlorTheme::Light) => "Theme: Parlor Light",
+            Self::SelectTheme(ParlorTheme::Midnight) => "Theme: Midnight",
+            Self::SelectTheme(ParlorTheme::Tournament) => "Theme: Tournament",
+            Self::SelectTheme(ParlorTheme::Slate) => "Theme: Nordic Slate",
             Self::CycleSpeed => "Cycle Animation Speed (Normal / Fast / Instant)",
-            Self::OpenPackManager => "Open Pack Manager (Maia-3 & Stockfish 19)",
-            Self::OpenLegal => "Open Legal, Source & EU AI Act Art. 50",
+            Self::OpenPackManager => "Go to Settings",
+            Self::OpenLegal => "About & Notices",
         }
     }
 }
@@ -207,6 +222,8 @@ impl PaletteCommand {
 pub enum Message {
     Navigate(ShellRoute),
     ToggleTheme,
+    SelectTheme(ParlorTheme),
+    SelectBoardPalette(BoardPaletteChoice),
     CycleAnimationSpeed,
     ToggleOsReducedMotion,
     ToggleLowBattery,
@@ -415,6 +432,7 @@ impl ActiveGameSession {
 pub struct ParlorApp {
     pub route: ShellRoute,
     pub theme_choice: ParlorTheme,
+    pub board_palette: BoardPaletteChoice,
     pub motion: MotionPreferences,
     pub zen_mode: bool,
     pub window_size: iced::Size,
@@ -541,25 +559,22 @@ impl ParlorApp {
                     quarantine_pending = true;
                     boot_ui_state = match LocalStore::quarantine_corrupt_db(&db_path, &quarantine_dir) {
                         Ok(_) => WorkspaceUiState::QuarantineRecovery {
-                            summary: "Damaged database moved safely to quarantine. Restore from backup or start fresh.",
+                            summary: "Damaged saved data was set aside safely. Restore from backup or start fresh.",
                         },
                         Err(_) => WorkspaceUiState::QuarantineRecovery {
-                            summary: "Corrupt database detected. Choose Restore Backup or Start Fresh to recover safely.",
+                            summary: "Saved data could not be opened. Restore a backup or start fresh.",
                         },
                     };
                 } else if let Ok(mem) = LocalStore::open_in_memory() {
                     store_opt = Some(mem);
-                    boot_ui_state = WorkspaceUiState::OfflineLocalOnly;
                 }
             }
         }
 
         let engine = DesktopEngineCoordinator::new();
-        if matches!(boot_ui_state, WorkspaceUiState::Ready) && !engine.is_maia3_ready() {
-            boot_ui_state = WorkspaceUiState::OfflineLocalOnly;
-        }
 
         let mut theme_choice = ParlorTheme::Dark;
+        let mut board_palette = BoardPaletteChoice::MatchTheme;
         let mut speed = AnimationSpeed::Normal;
         let mut resume_candidate = None;
         let mut history_games = Vec::new();
@@ -569,10 +584,11 @@ impl ParlorApp {
         let mut stats = empty_stats();
 
         if let Some(ref store) = store_opt {
-            if let Ok(Some(saved_theme)) = store.get_setting("theme")
-                && saved_theme.contains("light")
-            {
-                theme_choice = ParlorTheme::Light;
+            if let Ok(Some(saved_theme)) = store.get_setting("theme") {
+                theme_choice = ParlorTheme::from_storage_key(&saved_theme);
+            }
+            if let Ok(Some(saved_board)) = store.get_setting("board_palette") {
+                board_palette = BoardPaletteChoice::from_storage_key(&saved_board);
             }
             if let Ok(Some(saved_speed)) = store.get_setting("animation_speed") {
                 if saved_speed.contains("Fast") {
@@ -615,6 +631,7 @@ impl ParlorApp {
         let mut app = Self {
             route: ShellRoute::Home,
             theme_choice,
+            board_palette,
             motion: MotionPreferences {
                 speed,
                 os_reduced_motion: false,
@@ -691,7 +708,7 @@ impl ParlorApp {
             wipe_acknowledged: false,
             wipe_phrase_input: String::new(),
             ui_state: boot_ui_state,
-            status_toast: "Local-first parlor ready.".to_owned(),
+            status_toast: String::new(),
             last_app_error: None,
         };
         app.sync_pack_records();
@@ -703,6 +720,8 @@ impl ParlorApp {
         match msg {
             Message::Navigate(r) => self.navigate_to(r),
             Message::ToggleTheme => self.toggle_theme(),
+            Message::SelectTheme(theme) => self.set_theme(theme),
+            Message::SelectBoardPalette(board) => self.set_board_palette(board),
             Message::CycleAnimationSpeed => self.cycle_animation_speed(),
             Message::ToggleOsReducedMotion => {
                 self.motion.os_reduced_motion = !self.motion.os_reduced_motion;
@@ -903,12 +922,12 @@ impl ParlorApp {
             Message::SetHashCap(mb) => {
                 let threads = self.engine.threads();
                 self.engine.set_resource_caps(mb, threads);
-                self.status_toast = format!("Stockfish Hash cap set to {} MiB.", self.engine.hash_mb());
+                self.status_toast = "Updated preference.".to_owned();
             }
             Message::SetThreadCap(t) => {
                 let hash = self.engine.hash_mb();
                 self.engine.set_resource_caps(hash, t);
-                self.status_toast = format!("Stockfish Thread cap set to {}.", self.engine.threads());
+                self.status_toast = "Updated preference.".to_owned();
             }
             Message::StockfishPathInputChanged(p) => self.stockfish_path_input = p,
             Message::ApplyStockfishPath => self.configure_stockfish_path(),
@@ -964,14 +983,24 @@ impl ParlorApp {
     }
 
     fn toggle_theme(&mut self) {
-        self.theme_choice = self.theme_choice.toggle();
-        let val = match self.theme_choice {
-            ParlorTheme::Dark => "\"dark\"",
-            ParlorTheme::Light => "\"light\"",
-        };
-        self.save_setting("theme", val);
+        self.set_theme(self.theme_choice.next());
+    }
+
+    fn set_theme(&mut self, next: ParlorTheme) {
+        self.theme_choice = next;
+        let json_val = format!("\"{}\"", next.storage_key());
+        self.save_setting("theme", &json_val);
         if self.last_app_error.is_none() {
-            self.status_toast = "Saved theme preference.".to_owned();
+            self.status_toast = format!("Switched to {}.", next.label());
+        }
+    }
+
+    fn set_board_palette(&mut self, next: BoardPaletteChoice) {
+        self.board_palette = next;
+        let json_val = format!("\"{}\"", next.storage_key());
+        self.save_setting("board_palette", &json_val);
+        if self.last_app_error.is_none() {
+            self.status_toast = format!("Board surface: {}.", next.label());
         }
     }
 
@@ -999,11 +1028,26 @@ impl ParlorApp {
 
     fn sync_pack_records(&mut self) {
         let now = unix_now_secs();
+        let manifest_raw = std::fs::read_to_string("assets/models/manifest.json")
+            .unwrap_or_else(|_| include_str!("../../../assets/models/manifest.json").to_owned());
+        let maia_entry = parse_manifest_fail_closed(&manifest_raw)
+            .ok()
+            .and_then(|manifest| {
+                manifest
+                    .models
+                    .into_iter()
+                    .find(|m| m.id == "maia3_5m_fp16" || m.filename == "maia3-5m.fp16.onnx")
+            });
         let maia_row = InstalledPackRow {
-            pack_id: "maia3_5m".to_owned(),
-            version: "5m".to_owned(),
-            sha256: "locked".to_owned(),
-            size_bytes: 22_550_022,
+            pack_id: maia_entry
+                .as_ref()
+                .map_or_else(|| "maia3_5m_fp16".to_owned(), |m| m.id.clone()),
+            version: "5m-fp16".to_owned(),
+            sha256: maia_entry
+                .as_ref()
+                .and_then(|m| m.sha256.clone())
+                .unwrap_or_else(|| "unverified".to_owned()),
+            size_bytes: maia_entry.as_ref().map_or(0, |m| m.expected_bytes),
             status: format!("{:?}", self.engine.maia_state()),
             installed_at: now,
         };
@@ -1201,6 +1245,41 @@ impl ParlorApp {
         }
     }
 
+    fn start_chess960_match(&mut self) {
+        let id = (unix_now_secs() % 960) as u16;
+        let pos = match chess960_position(id) {
+            Ok(p) => p,
+            Err(err) => {
+                self.record_app_error(err);
+                return;
+            }
+        };
+        let (tc, time_label) = self.resolved_time_control();
+        let mut clock = ClockState::new(tc);
+        clock.start();
+        self.session = ActiveGameSession {
+            id: format!("c960-{id}-{}", unix_now_secs()),
+            mode: StudioMode::PassAndPlay,
+            human_side: Color::White,
+            white_label: "White".to_owned(),
+            black_label: "Black".to_owned(),
+            engine_kind: None,
+            target_elo: None,
+            is_max_strength: false,
+            state: GameState::from_position(pos),
+            time_label,
+            clock,
+            premove: PremoveQueue::new(),
+            review_ply: None,
+            status_override: None,
+            created_at: unix_now_secs(),
+        };
+        self.board_view = BoardViewState::default();
+        self.autosave_active_session();
+        self.route = ShellRoute::Play;
+        self.status_toast = format!("Started Chess960 position #{id}.");
+    }
+
     fn start_pass_and_play(&mut self) {
         let (tc, time_label) = self.resolved_time_control();
         let mut clock = ClockState::new(tc);
@@ -1225,14 +1304,14 @@ impl ParlorApp {
         self.board_view = BoardViewState::default();
         self.autosave_active_session();
         self.route = ShellRoute::Play;
-        self.status_toast = "Started local Pass & Play match.".to_owned();
+        self.status_toast = "Started Pass & Play match.".to_owned();
     }
 
     fn resume_latest_ongoing_game(&mut self) {
         if let Some(ref record) = self.resume_candidate.clone() {
             self.load_game_into_play(&record.id);
         } else {
-            self.status_toast = "No ongoing game found in local storage.".to_owned();
+            self.status_toast = "No ongoing game found.".to_owned();
         }
     }
 
@@ -1410,8 +1489,8 @@ impl ParlorApp {
                         self.session.premove.invalidate_if_captured(mv);
                         self.board_view.last_move = mv.from().map(|f| (f, mv.to()));
                         self.last_choreography = Some(classify_choreography(mv, &self.session.state));
-                        self.board_view.last_announcement = format!("Engine played {san}");
-                        self.status_toast = format!("Engine played {san}");
+                        self.board_view.last_announcement = format!("Played {san}");
+                        self.status_toast = format!("Opponent played {san}");
 
                         // Execute queued single-slot premove if still legal (`clock::PremoveQueue`).
                         if let Some(pre) = self.session.premove.take_if_legal(self.session.state.position()) {
@@ -1425,7 +1504,19 @@ impl ParlorApp {
                     Err(err) => self.record_app_error(err),
                 }
             }
-            Err(err) => self.record_host_error(err),
+            Err(err) => {
+                eprintln!("[play] Opponent move failed: {:?}: {}", err.code, err.redacted_detail);
+                let app_err = AppError::new(
+                    chess_core::ErrorCode::StorageFailure,
+                    chess_core::ErrorCategory::Persistence,
+                    "Couldn't make a move right now.".to_owned(),
+                    true,
+                    format!("{:?}: {}", err.code, err.redacted_detail),
+                );
+                self.status_toast = "Couldn't make a move right now.".to_owned();
+                self.last_app_error = Some(app_err.clone());
+                self.ui_state = WorkspaceUiState::Error { error: app_err };
+            }
         }
     }
 
@@ -1464,13 +1555,13 @@ impl ParlorApp {
     }
 
     fn handle_claim_draw(&mut self) {
-        if let Some(reason) = self.session.state.claimable_draw() {
+        if let Some(_reason) = self.session.state.claimable_draw() {
             self.session.clock.pause();
-            self.session.status_override = Some(format!("Draw claimed ({reason:?})"));
+            self.session.status_override = Some("Draw claimed".to_owned());
             self.autosave_active_session();
             self.status_toast = "Draw claimed and recorded.".to_owned();
         } else {
-            self.status_toast = "No threefold repetition or 50-move draw claim available yet.".to_owned();
+            self.status_toast = "No draw claim available yet.".to_owned();
         }
     }
 
@@ -1485,7 +1576,7 @@ impl ParlorApp {
         if let Some(cached) = self.analysis_cache.get(&cache_key).cloned() {
             self.review_moves = cached;
             self.review_ply = self.review_moves.len();
-            self.review_status = "Loaded Stockfish 19 review from 256 MiB cache.".to_owned();
+            self.review_status = "Review loaded.".to_owned();
             return;
         }
         match self.engine.analyze_game_moves(&initial, &moves, 10) {
@@ -1517,11 +1608,12 @@ impl ParlorApp {
                 self.review_initial_pos = initial;
                 self.review_moves = results;
                 self.review_ply = self.review_moves.len();
-                self.review_status = "Stockfish 19 game review completed.".to_owned();
+                self.review_status = "Game review completed.".to_owned();
             }
             Err(err) => {
-                self.review_status = err.user_message.clone();
-                self.record_host_error(err);
+                eprintln!("[review] Review failed: {:?}: {}", err.code, err.redacted_detail);
+                self.review_status = "Couldn't finish reviewing this game right now.".to_owned();
+                self.status_toast = "Couldn't finish reviewing this game right now.".to_owned();
             }
         }
     }
@@ -1651,7 +1743,7 @@ impl ParlorApp {
                 self.review_ply = self.review_moves.len();
             }
             self.route = ShellRoute::Review;
-            self.status_toast = "Opened game in Review. Run Stockfish 19 analysis to evaluate moves.".to_owned();
+            self.status_toast = "Opened game in Review.".to_owned();
         }
     }
 
@@ -1661,7 +1753,7 @@ impl ParlorApp {
             match store.export_to_dir(&dir) {
                 Ok(manifest) => {
                     self.status_toast = format!(
-                        "Exported {} games (games.pgn + data.json + manifest.json).",
+                        "Exported {} games.",
                         manifest.game_count
                     );
                 }
@@ -1685,7 +1777,7 @@ impl ParlorApp {
                     {
                         self.record_app_error(AppError::validation(
                             "INVALID_PUZZLE_PACK",
-                            "Every imported puzzle must declare source_license 'CC0-1.0' and carry a valid FEN.",
+                            "Every puzzle must include a valid position and solution.",
                         ));
                         return;
                     }
@@ -1697,11 +1789,11 @@ impl ParlorApp {
                 }
                 self.puzzle_pack_json_input.clear();
                 self.refresh_dashboard();
-                self.status_toast = format!("Imported {count} verified CC0 puzzles.");
+                self.status_toast = format!("Imported {count} puzzles.");
             }
             _ => self.record_app_error(AppError::validation(
                 "INVALID_PUZZLE_PACK",
-                "Paste a valid non-empty JSON array of CC0-1.0 puzzles before importing.",
+                "Paste a valid puzzle JSON array before importing.",
             )),
         }
     }
@@ -1870,7 +1962,7 @@ impl ParlorApp {
         let turn_ch = if self.editor_turn == Color::White { "w" } else { "b" };
         self.editor_fen_input = format!("{board_fen} {turn_ch} - - 0 1");
         match validate_board_editor_fen(&self.editor_fen_input) {
-            Ok(_) => self.editor_validation_msg = Some("Valid chess-core position.".to_owned()),
+            Ok(_) => self.editor_validation_msg = Some("Valid position.".to_owned()),
             Err(err) => self.editor_validation_msg = Some(err.user_message),
         }
     }
@@ -1927,7 +2019,7 @@ impl ParlorApp {
         match self.engine.set_stockfish_binary_path(p) {
             Ok(()) => {
                 self.sync_pack_records();
-                self.status_toast = "Verified Stockfish 19 binary path.".to_owned();
+                self.status_toast = "Opponent updated.".to_owned();
             }
             Err(err) => self.record_host_error(err),
         }
@@ -1939,7 +2031,7 @@ impl ParlorApp {
         match self.engine.import_maia3_from_path(&src, &dest_dir) {
             Ok(_) => {
                 self.sync_pack_records();
-                self.status_toast = "Verified and imported Maia-3 ONNX weights.".to_owned();
+                self.status_toast = "Opponent updated.".to_owned();
             }
             Err(err) => {
                 self.sync_pack_records();
@@ -1951,7 +2043,7 @@ impl ParlorApp {
     fn export_diagnostics(&mut self) {
         let target = PathBuf::from(self.diag_export_path_input.trim());
         match self.engine.export_redacted_diagnostics(&target, self.last_app_error.as_ref()) {
-            Ok(()) => self.status_toast = "Wrote redacted diagnostic JSON (zero paths/stderr/PGN).".to_owned(),
+            Ok(()) => self.status_toast = "Saved report.".to_owned(),
             Err(err) => self.record_host_error(err),
         }
     }
@@ -1971,7 +2063,7 @@ impl ParlorApp {
                     self.review_moves.clear();
                     self.resume_candidate = None;
                     self.refresh_dashboard();
-                    self.status_toast = "Erased all local games, puzzles, openings, and settings.".to_owned();
+                    self.status_toast = "Game data reset.".to_owned();
                 }
                 Err(err) => self.record_host_error(err),
             }
@@ -1986,7 +2078,7 @@ impl ParlorApp {
                 self.quarantine_pending = false;
                 self.ui_state = WorkspaceUiState::Ready;
                 self.refresh_dashboard();
-                self.status_toast = "Restored database from verified backup.".to_owned();
+                self.status_toast = "Restored backup.".to_owned();
             }
             Err(err) => self.record_host_error(err),
         }
@@ -1999,7 +2091,7 @@ impl ParlorApp {
                 self.quarantine_pending = false;
                 self.ui_state = WorkspaceUiState::Ready;
                 self.refresh_dashboard();
-                self.status_toast = "Started fresh local SQLite database.".to_owned();
+                self.status_toast = "Started fresh.".to_owned();
             }
             Err(err) => self.record_host_error(err),
         }
@@ -2010,6 +2102,7 @@ impl ParlorApp {
         match cmd {
             PaletteCommand::Go(r) => self.navigate_to(r),
             PaletteCommand::NewEngineGame => self.start_engine_match(),
+            PaletteCommand::NewChess960Game => self.start_chess960_match(),
             PaletteCommand::NewPassAndPlay => self.start_pass_and_play(),
             PaletteCommand::FlipBoard => self.board_view.flip(),
             PaletteCommand::UndoMove => self.handle_undo(),
@@ -2017,6 +2110,7 @@ impl ParlorApp {
                 self.zen_mode = !self.zen_mode;
             }
             PaletteCommand::ToggleTheme => self.toggle_theme(),
+            PaletteCommand::SelectTheme(theme) => self.set_theme(theme),
             PaletteCommand::CycleSpeed => self.cycle_animation_speed(),
             PaletteCommand::OpenPackManager => self.navigate_to(ShellRoute::Settings),
             PaletteCommand::OpenLegal => {
@@ -2052,6 +2146,67 @@ impl ParlorApp {
             );
         }
         self.engine.maia_manifest_summary()
+    }
+
+    /// Computes opening / middlegame / endgame phase accuracy line for the currently reviewed game.
+    #[must_use]
+    pub fn review_phase_summary(&self) -> Option<String> {
+        if self.review_moves.is_empty() {
+            return None;
+        }
+        let mut samples = Vec::with_capacity(self.review_moves.len());
+        let mut pos = self.review_initial_pos.clone();
+        let mut prev_white_cp = 0i32;
+        for (idx, rm) in self.review_moves.iter().enumerate() {
+            let is_white = idx % 2 == 0;
+            let mat = non_king_material(pos.board());
+            let phase = detect_game_phase(idx, mat);
+            let cp_drop = if is_white {
+                (prev_white_cp - rm.eval_white_cp).max(0)
+            } else {
+                (rm.eval_white_cp - prev_white_cp).max(0)
+            };
+            samples.push(ReviewedMoveSample {
+                ply: idx,
+                is_white,
+                phase,
+                cp_loss: f64::from(cp_drop),
+                win_prob_loss: rm.classification.win_prob_loss,
+            });
+            prev_white_cp = rm.eval_white_cp;
+            if let Ok(uci) = rm.uci.parse::<UciMove>()
+                && let Ok(mv) = uci.to_move(&pos)
+                && let Ok(next) = pos.clone().play(mv)
+            {
+                pos = next;
+            }
+        }
+        let white_samples: Vec<_> = samples.into_iter().filter(|s| s.is_white).collect();
+        let rep = compute_phase_accuracy_report(&white_samples);
+        Some(format!(
+            "Est. rating {}  |  Opening {:.0}%  |  Middlegame {:.0}%  |  Endgame {:.0}%",
+            rep.estimated_elo, rep.opening.accuracy, rep.middlegame.accuracy, rep.endgame.accuracy
+        ))
+    }
+
+    /// Returns a concise offline tactical explanation for the currently scrubbed review move.
+    #[must_use]
+    pub fn current_review_explanation(&self) -> Option<String> {
+        let target_idx = self.review_ply.checked_sub(1)?;
+        let rm = self.review_moves.get(target_idx)?;
+        let mut pos = self.review_initial_pos.clone();
+        for prev in self.review_moves.iter().take(target_idx) {
+            if let Ok(uci) = prev.uci.parse::<UciMove>()
+                && let Ok(mv) = uci.to_move(&pos)
+                && let Ok(next) = pos.clone().play(mv)
+            {
+                pos = next;
+            }
+        }
+        let uci = rm.uci.parse::<UciMove>().ok()?;
+        let mv = uci.to_move(&pos).ok()?;
+        let explanation = classify_tactical_motifs(&pos, mv);
+        Some(format!("Why {}: {}", rm.san, explanation.summary))
     }
 
     /// Exposes [`KingCueState`] active choreography cue for checked/checkmated 2D Kings.
@@ -2193,4 +2348,20 @@ fn unix_now_secs() -> i64 {
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs() as i64)
         .unwrap_or(0)
+}
+
+fn non_king_material(board: &Board) -> u32 {
+    let mut sum = 0u32;
+    for role in [Role::Pawn, Role::Knight, Role::Bishop, Role::Rook, Role::Queen] {
+        let count = board.by_role(role).count() as u32;
+        let value = match role {
+            Role::Pawn => 1,
+            Role::Knight | Role::Bishop => 3,
+            Role::Rook => 5,
+            Role::Queen => 9,
+            Role::King => 0,
+        };
+        sum = sum.saturating_add(count.saturating_mul(value));
+    }
+    sum
 }

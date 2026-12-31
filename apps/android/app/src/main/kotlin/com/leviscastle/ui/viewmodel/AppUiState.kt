@@ -16,6 +16,7 @@ import com.leviscastle.engine.Maia3PackState
 import com.leviscastle.ui.components.WorkspaceUiState
 import com.leviscastle.ui.components.initialShellBoard
 import com.leviscastle.ui.theme.AnimationSpeed
+import com.leviscastle.ui.theme.BoardPaletteChoice
 import com.leviscastle.ui.theme.KingCueState
 import com.leviscastle.ui.theme.MotionPreferences
 import com.leviscastle.ui.theme.ParlorThemeMode
@@ -51,7 +52,7 @@ enum class MatchMode {
 enum class LegalDocTab(val label: String) {
     Privacy("Privacy Policy"),
     Terms("Terms of Service"),
-    License("AGPLv3 & Source"),
+    License("Licenses & Source"),
     ThirdParty("Third-Party Notices"),
 }
 
@@ -124,7 +125,7 @@ data class PuzzleUiState(
     val pieces: Map<String, String> = emptyMap(),
     val boardFlipped: Boolean = false,
     val solutionStepIndex: Int = 0,
-    val statusMessage: String = "Import a verified CC0 puzzle pack via SAF to begin training.",
+    val statusMessage: String = "Import a puzzle pack to begin training.",
     val totalLoaded: Int = 0,
 )
 
@@ -172,6 +173,7 @@ sealed interface SafRequest {
 data class AppUiState(
     val route: AppRoute = AppRoute.Home,
     val themeMode: ParlorThemeMode = ParlorThemeMode.Dark,
+    val boardPalette: BoardPaletteChoice = BoardPaletteChoice.MatchTheme,
     val animationSpeed: AnimationSpeed = AnimationSpeed.Normal,
     val osReducedMotion: Boolean = false,
     val lowBatteryMode: Boolean = false,
@@ -179,9 +181,7 @@ data class AppUiState(
     val boardFlipped: Boolean = false,
     val zenMode: Boolean = false,
     val coordinateInput: String = "",
-    val workspaceBanner: WorkspaceUiState = WorkspaceUiState.ModelLocked(
-        "Maia-3 weights stay locked fail-closed until official upstream SHA-256 & license are verified in manifest.json.",
-    ),
+    val workspaceBanner: WorkspaceUiState = WorkspaceUiState.Ready,
     val coreLinked: Boolean = false,
     val readOnlyNewerSchema: Boolean = false,
     val newerSchemaVersion: Int? = null,
@@ -207,15 +207,15 @@ data class AppUiState(
     val stats: DashboardStats = DashboardStats(),
     val installedPacks: List<InstalledPackEntity> = emptyList(),
     val maia3State: Maia3PackState = Maia3PackState.LockedManifest(
-        statusCode = "BLOCKED_MANUAL_AWAITING_UPSTREAM_SHA256_AND_LICENSE",
-        reason = "Maia-3 5m weights remain locked fail-closed.",
-        expectedBytes = 22_550_022L,
+        statusCode = "NOT_INITIALIZED",
+        reason = "Maia-3 is unavailable right now.",
+        expectedBytes = 10_755_531L,
     ),
     val legalDocTab: LegalDocTab = LegalDocTab.Privacy,
     val legalModalVisible: Boolean = false,
     val wipeModal: WipeModalUiState = WipeModalUiState(),
     val quickAction: QuickActionUiState = QuickActionUiState(),
-    val toastMessage: String = "Parlor ready (local-only storage).",
+    val toastMessage: String = "",
     val talkBackAnnouncement: String = "",
     val pendingSafRequest: SafRequest? = null,
 ) {

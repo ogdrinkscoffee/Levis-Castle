@@ -15,7 +15,7 @@ data class AndroidEngineConfig(
     val intraOpThreads: Int = 2,
     val maia3EloMin: Int = 600,
     val maia3EloMax: Int = 2600,
-    val maia3ExpectedBytes: Long = 22_550_022L,
+    val maia3ExpectedBytes: Long = 10_755_531L,
 ) {
     companion object {
         /** Balanced tablet/high-RAM profile matching desktop `120s` idle unload. */

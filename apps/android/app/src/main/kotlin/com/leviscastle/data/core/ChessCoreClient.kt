@@ -78,8 +78,8 @@ val PARLOR_BOTS: List<CoreBotDescriptor> = listOf(
     CoreBotDescriptor("bot_gideon", "Gideon", 1900, CoreEngineKind.MAIA3, "Patient positional grinder who targets weak squares.", 0),
     CoreBotDescriptor("bot_sora", "Sora", 2100, CoreEngineKind.MAIA3, "Dynamic calculator comfortable with imbalanced positions.", 0),
     CoreBotDescriptor("bot_harlow", "Harlow", 2350, CoreEngineKind.MAIA3, "Sharp tactician punishing slow development immediately.", 0),
-    CoreBotDescriptor("bot_verona", "Verona", 2600, CoreEngineKind.MAIA3, "Strongest human-like Maia-3 parlor opponent.", 0),
-    CoreBotDescriptor("bot_archivist", "The Archivist", CoreConstants.STOCKFISH_ELO_MAX, CoreEngineKind.STOCKFISH19, "Uncapped analytical Stockfish 19 opponent for deep testing.", 20),
+    CoreBotDescriptor("bot_verona", "Verona", 2600, CoreEngineKind.MAIA3, "Strongest human-style parlor opponent.", 0),
+    CoreBotDescriptor("bot_archivist", "The Archivist", CoreConstants.STOCKFISH_ELO_MAX, CoreEngineKind.STOCKFISH19, "Full-strength opponent for deep testing.", 20),
 )
 
 enum class CoreMoveTier(val symbol: String, val label: String) {
@@ -281,7 +281,7 @@ class UniFfiChessCoreClient : ChessCoreClient {
     private fun failNotLinked(action: String): CoreAppException = CoreAppException(
         code = "CORE_UNIFFI_NOT_LINKED",
         category = "External",
-        userMessage = "Rust chess core ($action) is unavailable until libchess_core.so and UniFFI bindings are built via cargo+gradle.",
+        userMessage = "Couldn't complete that action right now.",
         retryable = false,
         traceId = "uniffi-not-linked",
     )

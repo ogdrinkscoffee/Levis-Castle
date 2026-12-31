@@ -41,6 +41,7 @@ data class DashboardStats(
 
 data class PersistedSettings(
     val themeMode: String = "Dark",
+    val boardPalette: String = "match",
     val animationSpeed: String = "Normal",
     val lowBatteryMode: Boolean = false,
     val hashMb: Int = 64,
@@ -372,6 +373,7 @@ class LevisCastleRepository(
             val rows = requireDb().settingDao().listAll().associate { it.key to it.valueJson }
             PersistedSettings(
                 themeMode = rows["theme_mode"] ?: "Dark",
+                boardPalette = rows["board_palette"] ?: "match",
                 animationSpeed = rows["animation_speed"] ?: "Normal",
                 lowBatteryMode = rows["low_battery_mode"]?.toBooleanStrictOrNull() ?: false,
                 hashMb = (rows["hash_mb"]?.toIntOrNull() ?: 64).coerceIn(16, 256),
@@ -388,6 +390,7 @@ class LevisCastleRepository(
             val now = System.currentTimeMillis()
             val items = listOf(
                 SettingEntity("theme_mode", settings.themeMode, now),
+                SettingEntity("board_palette", settings.boardPalette, now),
                 SettingEntity("animation_speed", settings.animationSpeed, now),
                 SettingEntity("low_battery_mode", settings.lowBatteryMode.toString(), now),
                 SettingEntity("hash_mb", settings.hashMb.coerceIn(16, 256).toString(), now),

@@ -1,6 +1,6 @@
-import React, { useMemo, useState } from 'react';
-import { Chess, type Color, type PieceSymbol, type Square } from 'chess.js';
-import { BookOpen, Flame, Lock, Puzzle, Upload } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Chess, type PieceSymbol, type Square } from 'chess.js';
+import { BookOpen, Crown, Eye, Flame, Lock, Puzzle, RotateCcw, Upload } from 'lucide-react';
 import { ChessBoard } from '../components/ChessBoard';
 import { SlidingTabs } from '../components/ParlorMotion';
 import { soundEngine } from '../adapters/sound';
@@ -15,26 +15,43 @@ import {
   updateGlicko2,
   type Sm2Quality,
 } from '../core/reviewAndTraining';
-import type { BoardPalette, OpeningStoreState, PuzzleStoreState } from '../core/storage';
+import {
+  ENDGAME_DRILLS,
+  generateVisionPrompt,
+  pickSimpleEndgameReply,
+  type VisionMode,
+} from '../core/trainingDrills';
+import type {
+  BoardPalette,
+  OpeningStoreState,
+  PuzzleStoreState,
+  VisionBestScores,
+} from '../core/storage';
 
 export interface TrainingScreenProps {
   puzzleState: PuzzleStoreState;
   openingState: OpeningStoreState;
+  visionBest: VisionBestScores;
+  lowBatteryMode?: boolean;
   boardPalette?: BoardPalette;
   onUpdatePuzzles: (next: PuzzleStoreState) => void;
   onUpdateOpenings: (next: OpeningStoreState) => void;
+  onUpdateVisionBest: (next: VisionBestScores) => void;
   onNotify: (msg: string) => void;
 }
 
 export function TrainingScreen({
   puzzleState,
   openingState,
+  visionBest,
+  lowBatteryMode = false,
   boardPalette = 'walnut',
   onUpdatePuzzles,
   onUpdateOpenings,
+  onUpdateVisionBest,
   onNotify,
 }: TrainingScreenProps) {
-  const [tab, setTab] = useState<'puzzles' | 'openings'>('puzzles');
+  const [tab, setTab] = useState<'puzzles' | 'openings' | 'endgames' | 'vision'>('puzzles');
   const [importError, setImportError] = useState<string | null>(null);
   const [puzzlePaste, setPuzzlePaste] = useState('');
   const [openingPaste, setOpeningPaste] = useState('');
@@ -49,6 +66,112 @@ export function TrainingScreen({
   const [openingIndex, setOpeningIndex] = useState(0);
   const [openingPly, setOpeningPly] = useState(0);
   const [openingStatus, setOpeningStatus] = useState<'prompt' | 'wrong' | 'completed'>('prompt');
+
+  // Endgame sparring session
+  const [drillId, setDrillId] = useState<string>(ENDGAME_DRILLS[0].id);
+  const activeDrill = useMemo(
+    () => ENDGAME_DRILLS.find((d) => d.id === drillId) ?? ENDGAME_DRILLS[0],
+    [drillId]
+  );
+  const [drillFen, setDrillFen] = useState<string>(activeDrill.fen);
+  const [drillLastMove, setDrillLastMove] = useState<string | null>(null);
+  const [drillHintVisible, setDrillHintVisible] = useState(false);
+  const [drillStatus, setDrillStatus] = useState<'playing' | 'won' | 'draw' | 'lost'>('playing');
+  const replyTimerRef = useRef<number | null>(null);
+
+  // Board Vision session
+  const [visionMode, setVisionMode] = useState<VisionMode>('find_square');
+  const [visionPrompt, setVisionPrompt] = useState(() => generateVisionPrompt('find_square'));
+  const [visionStreak, setVisionStreak] = useState(0);
+  const [visionScore, setVisionScore] = useState(0);
+  const [visionAttempts, setVisionAttempts] = useState(0);
+  const [visionFeedback, setVisionFeedback] = useState<string | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (replyTimerRef.current !== null) window.clearTimeout(replyTimerRef.current);
+    };
+  }, []);
+
+  const resetEndgameDrill = (id: string) => {
+    if (replyTimerRef.current !== null) {
+      window.clearTimeout(replyTimerRef.current);
+      replyTimerRef.current = null;
+    }
+    const found = ENDGAME_DRILLS.find((d) => d.id === id) ?? ENDGAME_DRILLS[0];
+    setDrillId(found.id);
+    setDrillFen(found.fen);
+    setDrillLastMove(null);
+    setDrillHintVisible(false);
+    setDrillStatus('playing');
+  };
+
+  const handleEndgameMove = (from: Square, to: Square, promotion?: PieceSymbol) => {
+    if (drillStatus !== 'playing') return;
+    let chess: Chess;
+    try {
+      chess = new Chess(drillFen);
+    } catch {
+      return;
+    }
+    const moved = chess.move({ from, to, promotion });
+    if (!moved) return;
+    setDrillFen(chess.fen());
+    setDrillLastMove(`${from}${to}`);
+    soundEngine.playMove();
+
+    if (chess.isCheckmate()) {
+      setDrillStatus('won');
+      soundEngine.playPuzzleSolved();
+      onNotify('Checkmate delivered');
+      return;
+    }
+    if (chess.isDraw()) {
+      setDrillStatus('draw');
+      onNotify(activeDrill.goal === 'draw' ? 'Draw held' : 'Game ended in a draw');
+      return;
+    }
+
+    const delayMs = lowBatteryMode ? 60 : 320;
+    replyTimerRef.current = window.setTimeout(() => {
+      replyTimerRef.current = null;
+      const reply = pickSimpleEndgameReply(chess.fen());
+      if (!reply) return;
+      const rChess = new Chess(chess.fen());
+      const rm = rChess.move({
+        from: reply.slice(0, 2) as Square,
+        to: reply.slice(2, 4) as Square,
+        promotion: reply[4] as PieceSymbol | undefined,
+      });
+      if (!rm) return;
+      setDrillFen(rChess.fen());
+      setDrillLastMove(`${rm.from}${rm.to}`);
+      soundEngine.playMove();
+      if (rChess.isCheckmate()) {
+        setDrillStatus('lost');
+      } else if (rChess.isDraw()) {
+        setDrillStatus('draw');
+      }
+    }, delayMs);
+  };
+
+  const handleVisionAnswer = (isCorrect: boolean, message: string) => {
+    setVisionAttempts((a) => a + 1);
+    setVisionFeedback(message);
+    if (isCorrect) {
+      soundEngine.playMove();
+      const nextStreak = visionStreak + 1;
+      setVisionStreak(nextStreak);
+      setVisionScore((s) => s + 1);
+      if (nextStreak > visionBest[visionMode]) {
+        onUpdateVisionBest({ ...visionBest, [visionMode]: nextStreak });
+      }
+      setVisionPrompt(generateVisionPrompt(visionMode));
+    } else {
+      soundEngine.playError();
+      setVisionStreak(0);
+    }
+  };
 
   const today = localEpochDay();
   const activeStreak = effectiveStreak(puzzleState.streak, today);
@@ -235,18 +358,20 @@ export function TrainingScreen({
             Puzzles and Opening Trainer
           </h1>
           <p className="text-sm text-[var(--color-ivory-muted)]">
-            Practice tactics and build your opening repertoire right in your browser.
+            Practice tactics and build your opening repertoire.
           </p>
         </div>
 
-        <SlidingTabs<'puzzles' | 'openings'>
+        <SlidingTabs<'puzzles' | 'openings' | 'endgames' | 'vision'>
           tabs={[
-            { id: 'puzzles', label: 'Rated Puzzles', icon: <Puzzle className="h-3.5 w-3.5" /> },
+            { id: 'puzzles', label: 'Puzzles', icon: <Puzzle className="h-3.5 w-3.5" /> },
             { id: 'openings', label: 'Openings', icon: <BookOpen className="h-3.5 w-3.5" /> },
+            { id: 'endgames', label: 'Endgames', icon: <Crown className="h-3.5 w-3.5" /> },
+            { id: 'vision', label: 'Vision', icon: <Eye className="h-3.5 w-3.5" /> },
           ]}
           value={tab}
           onChange={setTab}
-          className="w-[280px]"
+          className="w-full max-w-[440px]"
         />
       </div>
 
@@ -299,8 +424,7 @@ export function TrainingScreen({
                     No puzzle pack installed
                   </h2>
                   <p className="mt-1 text-xs leading-relaxed text-[var(--color-ivory-muted)]">
-                    Levi&apos;s Castle does not generate fake puzzle moves. Import a verified local JSON puzzle pack
-                    (array of <code className="font-mono-tabular text-[var(--color-brass-text)]">{`{ id, fen, moves, rating }`}</code>) to start rated tactical training.
+                    Import a puzzle pack (<code className="font-mono-tabular text-[var(--color-brass-text)]">{`{ id, fen, moves, rating }`}</code>) to start practicing tactics.
                   </p>
                 </div>
               </div>
@@ -411,7 +535,7 @@ export function TrainingScreen({
             </div>
           )}
         </div>
-      ) : (
+      ) : tab === 'openings' ? (
         /* Openings SM-2 Tab */
         <div className="flex flex-col gap-5">
           {!currentOpening ? (
@@ -542,6 +666,236 @@ export function TrainingScreen({
               </aside>
             </div>
           )}
+        </div>
+      ) : tab === 'endgames' ? (
+        /* Endgame Sparring Drill Lab */
+        <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-12" data-testid="endgames-tab">
+          <div className="mx-auto w-full max-w-[560px] min-w-0 lg:col-span-7">
+            <ChessBoard
+              fen={drillFen}
+              orientation={new Chess(activeDrill.fen).turn() === 'w' ? 'white' : 'black'}
+              theme={boardPalette}
+              interactive={drillStatus === 'playing'}
+              lastMoveUci={drillLastMove}
+              onMove={(from, to, promo) => handleEndgameMove(from, to, promo)}
+              label={`Endgame drill: ${activeDrill.title}`}
+            />
+          </div>
+
+          <aside className="flex min-w-0 flex-col gap-4 lg:col-span-5">
+            <div className="lr-bevel-card flex flex-col gap-3 rounded-xl p-4">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-medium text-[var(--color-brass-text)]">
+                  {activeDrill.difficulty} · {activeDrill.goal === 'win' ? 'Goal: Win' : 'Goal: Draw'}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => resetEndgameDrill(activeDrill.id)}
+                  className="lr-press inline-flex items-center gap-1 rounded-lg border border-[var(--color-parlor-border-strong)] px-2.5 py-1 text-xs font-medium text-[var(--color-ivory)] hover:border-[var(--color-brass)]"
+                >
+                  <RotateCcw className="h-3 w-3" />
+                  Reset
+                </button>
+              </div>
+              <h2 className="font-display text-lg font-bold text-[var(--color-ivory)]">
+                {activeDrill.title}
+              </h2>
+              <p className="text-xs leading-relaxed text-[var(--color-ivory-muted)]">
+                {activeDrill.prompt}
+              </p>
+
+              {drillStatus === 'won' && (
+                <p className="text-xs font-semibold text-[var(--color-emerald-accent)]">
+                  Drill converted with checkmate. Reset or pick another endgame below.
+                </p>
+              )}
+              {drillStatus === 'draw' && (
+                <p className="text-xs font-semibold text-[var(--color-brass-text)]">
+                  {activeDrill.goal === 'draw'
+                    ? 'Draw held successfully.'
+                    : 'Drawn position reached. Try tightening the net next attempt.'}
+                </p>
+              )}
+              {drillStatus === 'lost' && (
+                <p className="text-xs font-semibold text-[var(--color-crimson-accent)]">
+                  The defense broke through. Reset to try again.
+                </p>
+              )}
+
+              <button
+                type="button"
+                onClick={() => setDrillHintVisible((v) => !v)}
+                className="lr-press self-start rounded-lg border border-[var(--color-parlor-border)] bg-[var(--color-parlor-bg)] px-3 py-1.5 text-xs font-medium text-[var(--color-ivory-muted)] hover:border-[var(--color-brass)] hover:text-[var(--color-ivory)]"
+              >
+                {drillHintVisible ? 'Hide hint' : 'Show hint'}
+              </button>
+              {drillHintVisible && (
+                <p className="rounded-lg border border-[var(--color-parlor-border)] bg-[var(--color-parlor-bg)] p-2.5 text-xs leading-relaxed text-[var(--color-ivory)]">
+                  {activeDrill.hint}
+                </p>
+              )}
+            </div>
+
+            <div className="lr-bevel-card flex flex-col gap-1.5 rounded-xl p-3">
+              <h3 className="px-1 text-xs font-semibold text-[var(--color-ivory)]">
+                Choose an endgame
+              </h3>
+              {ENDGAME_DRILLS.map((drill) => {
+                const selected = drill.id === activeDrill.id;
+                return (
+                  <button
+                    key={drill.id}
+                    type="button"
+                    onClick={() => resetEndgameDrill(drill.id)}
+                    className={`flex items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs ${
+                      selected
+                        ? 'bg-[var(--color-brass)] font-semibold text-[var(--color-brass-ink)]'
+                        : 'text-[var(--color-ivory)] hover:bg-[var(--color-parlor-elevated)]'
+                    }`}
+                  >
+                    <span className="truncate">{drill.title}</span>
+                    <span
+                      className={`shrink-0 text-[11px] ${
+                        selected ? 'text-[var(--color-brass-ink)]/80' : 'text-[var(--color-ivory-subtle)]'
+                      }`}
+                    >
+                      {drill.difficulty} · {drill.goal === 'win' ? 'Win' : 'Draw'}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </aside>
+        </div>
+      ) : (
+        /* Board Vision Trainer */
+        <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-12" data-testid="vision-tab">
+          <div className="mx-auto w-full max-w-[560px] min-w-0 lg:col-span-7">
+            <ChessBoard
+              fen="8/8/8/8/8/8/8/8 w - - 0 1"
+              orientation="white"
+              theme={boardPalette}
+              showCoordinates={false}
+              interactive={false}
+              editorOnSquareClick={
+                visionMode === 'find_square'
+                  ? (sq) => {
+                      const ok = sq === visionPrompt.targetSquare;
+                      handleVisionAnswer(
+                        ok,
+                        ok
+                          ? `Correct: ${sq}`
+                          : `You clicked ${sq}. Find ${visionPrompt.targetSquare}.`
+                      );
+                    }
+                  : undefined
+              }
+              label="Board vision trainer"
+            />
+          </div>
+
+          <aside className="flex min-w-0 flex-col gap-4 lg:col-span-5">
+            <div className="lr-bevel-card flex flex-col gap-4 rounded-xl p-5">
+              <div className="flex items-center gap-2">
+                {(['find_square', 'square_color'] as VisionMode[]).map((mode) => (
+                  <button
+                    key={mode}
+                    type="button"
+                    onClick={() => {
+                      setVisionMode(mode);
+                      setVisionPrompt(generateVisionPrompt(mode));
+                      setVisionFeedback(null);
+                      setVisionStreak(0);
+                    }}
+                    className={`lr-press flex-1 rounded-lg px-3 py-2 text-xs font-semibold ${
+                      visionMode === mode
+                        ? 'bg-[var(--color-brass)] text-[var(--color-brass-ink)]'
+                        : 'border border-[var(--color-parlor-border-strong)] bg-[var(--color-parlor-bg)] text-[var(--color-ivory-muted)] hover:text-[var(--color-ivory)]'
+                    }`}
+                  >
+                    {mode === 'find_square' ? 'Find square' : 'Square color'}
+                  </button>
+                ))}
+              </div>
+
+              <div className="flex flex-col items-center gap-1 rounded-lg border border-[var(--color-parlor-border)] bg-[var(--color-parlor-bg)] py-6 text-center">
+                <span className="text-xs text-[var(--color-ivory-subtle)]">
+                  {visionMode === 'find_square' ? 'Click this square' : 'Is this square light or dark?'}
+                </span>
+                <span className="font-mono-tabular text-5xl font-bold tracking-tight text-[var(--color-ivory)]">
+                  {visionPrompt.targetSquare}
+                </span>
+              </div>
+
+              {visionMode === 'square_color' && (
+                <div className="grid grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const ok = visionPrompt.expectedColor === 'light';
+                      handleVisionAnswer(
+                        ok,
+                        ok
+                          ? `Correct: ${visionPrompt.targetSquare} is light`
+                          : `${visionPrompt.targetSquare} is dark`
+                      );
+                    }}
+                    className="lr-press min-h-[46px] rounded-lg border border-[var(--color-parlor-border-strong)] bg-[#EFE7D5] text-xs font-bold text-[#1D1611] hover:border-[var(--color-brass)]"
+                  >
+                    Light square
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const ok = visionPrompt.expectedColor === 'dark';
+                      handleVisionAnswer(
+                        ok,
+                        ok
+                          ? `Correct: ${visionPrompt.targetSquare} is dark`
+                          : `${visionPrompt.targetSquare} is light`
+                      );
+                    }}
+                    className="lr-press min-h-[46px] rounded-lg border border-[var(--color-parlor-border-strong)] bg-[#2B2520] text-xs font-bold text-[#EFE7D5] hover:border-[var(--color-brass)]"
+                  >
+                    Dark square
+                  </button>
+                </div>
+              )}
+
+              {visionFeedback && (
+                <p
+                  className={`text-xs font-semibold ${
+                    visionFeedback.startsWith('Correct')
+                      ? 'text-[var(--color-emerald-accent)]'
+                      : 'text-[var(--color-crimson-accent)]'
+                  }`}
+                >
+                  {visionFeedback}
+                </p>
+              )}
+
+              <div className="grid grid-cols-3 gap-2 border-t border-[var(--color-parlor-border)] pt-3 text-center">
+                <div>
+                  <p className="text-[11px] text-[var(--color-ivory-subtle)]">Score</p>
+                  <p className="font-mono-tabular text-base font-bold text-[var(--color-ivory)]">
+                    {visionScore}/{visionAttempts}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-[11px] text-[var(--color-ivory-subtle)]">Streak</p>
+                  <p className="font-mono-tabular text-base font-bold text-[var(--color-brass-text)]">
+                    {visionStreak}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-[11px] text-[var(--color-ivory-subtle)]">Best</p>
+                  <p className="font-mono-tabular text-base font-bold text-[var(--color-ivory)]">
+                    {visionBest[visionMode]}
+                  </p>
+                </div>
+              </div>
+            </div>
+          </aside>
         </div>
       )}
     </div>

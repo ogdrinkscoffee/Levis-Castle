@@ -2,21 +2,21 @@
   "$schema_version": 1,
   "project": "Levi's Castle",
   "policy": "fail-closed",
-  "note": "Maia-3 5m checksum verified from bundled maia3-js@0.2.0 (matching cemoss17/maia3-onnx commit 2a82954). SHA-256 and exact byte count are verified strictly before ONNX Runtime session creation.",
+  "note": "Maia-3 5m fp16 checksum verified directly from bundled preview-web/public/maia3/maia3-5m.fp16.onnx (matching bqrio/maia3-onnx). SHA-256 and exact byte count are verified strictly before ONNX Runtime session creation.",
   "models": [
     {
-      "id": "maia3_5m",
-      "filename": "maia3_5m.onnx",
+      "id": "maia3_5m_fp16",
+      "filename": "maia3-5m.fp16.onnx",
       "elo_range": {
         "min": 600,
         "max": 2600
       },
-      "expectedBytes": 22550022,
-      "sha256": "f7bd01b3e41dceb5e93eb9f4c61e9c4db8b35411effd1d8c984b006cd74bb804",
+      "expectedBytes": 10755531,
+      "sha256": "ca22fc3031975932e693f9758149302efc177749165443ed52de828add8864fa",
       "upstream_license": "AGPL-3.0",
-      "source_url": "https://huggingface.co/cemoss17/maia3-onnx",
+      "source_url": "https://huggingface.co/bqrio/maia3-onnx/resolve/main/maia3-5m.fp16.onnx",
       "enabled": true,
-      "status": "VERIFIED_BUNDLED_5M"
+      "status": "VERIFIED_BUNDLED_FP16_5M"
     }
   ]
 }

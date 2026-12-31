@@ -1,7 +1,6 @@
 import { useMemo, useRef } from 'react';
 import { Lock, Minus, Plus, Swords, Users } from 'lucide-react';
 import {
-  EU_AI_ACT_DISCLOSURE,
   MAIA3_ELO_MAX,
   MAIA3_ELO_MIN,
   PARLOR_BOTS,
@@ -100,7 +99,7 @@ export function resolveMatchConfig(picker: PickerPreferences): StartMatchConfig 
 }
 
 function getStrengthTierLabel(elo: number, isMax: boolean, isMaia3: boolean): string {
-  if (isMax) return 'Uncapped SF19';
+  if (isMax) return 'Full strength';
   if (isMaia3) {
     if (elo < 1000) return 'Beginner';
     if (elo < 1300) return 'Casual';
@@ -235,9 +234,9 @@ export function BotPicker({
         />
 
         <InfoPopover
-          label="Engine licensing and architecture details"
-          title="Offline Engines"
-          body="Both engines run privately in your browser. Stockfish 19 delivers full-strength analysis and custom ratings (250–3190 + Max). Maia-3 (5M) runs a verified local neural network (600–2600 Elo) trained on human games."
+          label="Opponent details"
+          title="Opponents"
+          body="Play against Stockfish (250–3190 or full strength) or Maia-3 (600–2600), which plays more human-style moves."
           align="right"
         />
       </div>
@@ -278,8 +277,8 @@ export function BotPicker({
           onClick={handleMaia3EngineClick}
           title={
             maia3.enabled
-              ? 'Switch to Maia-3 human-like neural engine'
-              : 'Maia-3 is locked — click to open Settings → Pack Manager'
+              ? 'Play human-style moves with Maia-3'
+              : 'Opponent currently unavailable'
           }
           className={`lr-keycap-chip inline-flex h-10 min-w-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl px-3 text-xs font-semibold ${
             activeEngine === 'maia3' ? '!text-[var(--color-brass-text)]' : ''
@@ -298,7 +297,7 @@ export function BotPicker({
             <Lock className="h-3.5 w-3.5 shrink-0 text-[var(--color-brass-text)]" aria-hidden="true" />
           )}
           <span className="truncate">
-            Maia-3<span className="hidden sm:inline"> · Human-like</span>
+            Maia-3<span className="hidden sm:inline"> · Human style</span>
           </span>
         </button>
       </div>
@@ -361,7 +360,7 @@ export function BotPicker({
                     </span>
                     <span className="inline-flex items-center gap-1 text-[10px] font-medium text-[var(--color-ivory-muted)]">
                       {botLocked && <Lock className="h-2.5 w-2.5" aria-hidden="true" />}
-                      {bot.engine === 'stockfish19' ? 'SF19' : 'Maia-3'}
+                      {bot.engine === 'stockfish19' ? 'Stockfish' : 'Maia-3'}
                     </span>
                   </div>
                 </button>
@@ -378,7 +377,7 @@ export function BotPicker({
                     {selectedBot.name}
                   </span>
                   <span className="font-mono-tabular font-semibold text-[var(--color-brass-text)]">
-                    {selectedBot.engine === 'stockfish19' ? 'Uncapped' : `${selectedBot.elo} Elo`}
+                    {selectedBot.engine === 'stockfish19' ? 'Full strength' : `${selectedBot.elo} Elo`}
                   </span>
                 </div>
                 <p className="truncate text-[11px] text-[var(--color-ivory-muted)]">
@@ -505,45 +504,35 @@ export function BotPicker({
           data-testid="maia3-locked-notice"
           className="lr-recessed-well rounded-xl border border-[var(--color-brass)]/50 p-3 text-xs"
         >
-          <div className="flex flex-wrap items-start justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex min-w-0 items-start gap-2">
               <Lock className="mt-0.5 h-4 w-4 shrink-0 text-[var(--color-brass-text)]" aria-hidden="true" />
               <div className="min-w-0">
                 <p className="font-semibold text-[var(--color-ivory)]">
-                  Maia-3 model pack is currently locked
+                  Maia-3 is unavailable right now
                 </p>
                 <p className="mt-0.5 text-[11px] leading-relaxed text-[var(--color-ivory-muted)]">
-                  Weights for {maia3.filename} are awaiting verified checksum and license approval.
-                  Play with Stockfish 19 immediately or check Pack Manager.
+                  Choose Stockfish to start playing immediately.
                 </p>
               </div>
             </div>
-            <div className="flex flex-wrap gap-1.5">
-              <button
-                type="button"
-                onClick={() =>
-                  onChange({
-                    ...picker,
-                    tab: 'custom',
-                    humanLikeMaia3: false,
-                    strength: {
-                      kind: 'elo',
-                      elo: picker.tab === 'roster' ? selectedBot.elo : currentEloValue,
-                    },
-                  })
-                }
-                className="lr-keycap-primary min-h-[32px] rounded-md px-2.5 text-[11px] font-semibold"
-              >
-                Use Stockfish 19
-              </button>
-              <button
-                type="button"
-                onClick={onOpenPackManager}
-                className="lr-keycap-secondary min-h-[32px] rounded-md px-2.5 text-[11px] font-medium"
-              >
-                Pack Manager
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={() =>
+                onChange({
+                  ...picker,
+                  tab: 'custom',
+                  humanLikeMaia3: false,
+                  strength: {
+                    kind: 'elo',
+                    elo: picker.tab === 'roster' ? selectedBot.elo : currentEloValue,
+                  },
+                })
+              }
+              className="lr-keycap-primary min-h-[32px] rounded-md px-2.5 text-[11px] font-semibold"
+            >
+              Use Stockfish
+            </button>
           </div>
         </div>
       )}
@@ -629,7 +618,7 @@ export function BotPicker({
           )}
       </div>
 
-      {/* Bottom-pinned 3D Hardware Keycap Launch Buttons + EU AI Act Notice */}
+      {/* Bottom-pinned 3D Hardware Keycap Launch Buttons */}
       <div className="mt-auto flex flex-col gap-3 pt-1">
         <div className="flex flex-col gap-3 sm:flex-row">
           <button
@@ -640,7 +629,7 @@ export function BotPicker({
             className="lr-keycap-primary inline-flex h-12 min-h-11 flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-xl px-5 text-sm font-bold disabled:cursor-not-allowed disabled:opacity-45"
           >
             <Swords className="h-4 w-4 shrink-0" aria-hidden="true" />
-            <span>{isMaiaBlocked ? 'Maia-3 model locked' : `Play ${badge.label}`}</span>
+            <span>{isMaiaBlocked ? 'Unavailable' : `Play ${badge.label}`}</span>
           </button>
 
           <button
@@ -653,10 +642,6 @@ export function BotPicker({
             <span>Pass and play</span>
           </button>
         </div>
-
-        <p className="text-[11px] leading-relaxed text-[var(--color-ivory-subtle)]">
-          {EU_AI_ACT_DISCLOSURE}
-        </p>
       </div>
     </div>
   );

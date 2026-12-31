@@ -1,21 +1,47 @@
 import type { Color, PieceSymbol } from 'chess.js';
+import type { PiecePaletteColors } from '../core/themeTriads';
 
 export interface ChessPieceProps {
   readonly type: PieceSymbol;
   readonly color: Color;
   readonly className?: string;
+  readonly palette?: PiecePaletteColors;
 }
 
 /**
  * Handcrafted crisp inline SVG Staunton-inspired chess pieces.
  * Verbatim SVG artwork from Levi's Castle (crescent finials on Kings; zero cross finials).
  */
-export function ChessPiece({ type, color, className = 'h-[82%] w-[82%]' }: ChessPieceProps) {
+export function ChessPiece({ type, color, className = 'h-[82%] w-[82%]', palette }: ChessPieceProps) {
   const isWhite = color === 'w';
-  const fill = isWhite ? '#F6F0E6' : '#24201E';
-  const stroke = isWhite ? '#2C231D' : '#D5C7B2';
-  const detail = isWhite ? '#3E3128' : '#C6B69E';
-  const highlight = isWhite ? '#FFFFFF' : '#4E443C';
+  const fill = palette
+    ? isWhite
+      ? palette.white.fill
+      : palette.black.fill
+    : isWhite
+      ? 'var(--piece-w-fill, #F6F0E6)'
+      : 'var(--piece-b-fill, #24201E)';
+  const stroke = palette
+    ? isWhite
+      ? palette.white.stroke
+      : palette.black.stroke
+    : isWhite
+      ? 'var(--piece-w-stroke, #2C231D)'
+      : 'var(--piece-b-stroke, #D5C7B2)';
+  const detail = palette
+    ? isWhite
+      ? palette.white.detail
+      : palette.black.detail
+    : isWhite
+      ? 'var(--piece-w-detail, #3E3128)'
+      : 'var(--piece-b-detail, #C6B69E)';
+  const highlight = palette
+    ? isWhite
+      ? palette.white.highlight
+      : palette.black.highlight
+    : isWhite
+      ? 'var(--piece-w-hi, #FFFFFF)'
+      : 'var(--piece-b-hi, #4E443C)';
 
   return (
     <svg

@@ -1,6 +1,5 @@
 package com.leviscastle.ui.screens
 
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -25,15 +24,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import com.leviscastle.ui.components.CrescentChessPiece
 import com.leviscastle.ui.components.RaisedChromePanel
 import com.leviscastle.ui.components.RecessedWell
 import com.leviscastle.ui.components.TactileButton
 import com.leviscastle.ui.components.WorkspaceStateBanner
 import com.leviscastle.ui.components.WorkspaceUiState
-import com.leviscastle.ui.components.pieceDrawableRes
 import com.leviscastle.ui.theme.LocalParlorColors
 import com.leviscastle.ui.viewmodel.AppUiState
 
@@ -55,14 +53,14 @@ fun PuzzlesPanel(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("Puzzle Trainer (Glicko-2)", style = MaterialTheme.typography.titleMedium, color = colors.fgPrimary)
-                TactileButton(label = "Import CC0 Pack", primary = true, onClick = onImportPack)
+                Text("Puzzle Trainer", style = MaterialTheme.typography.titleMedium, color = colors.fgPrimary)
+                TactileButton(label = "Import Puzzles", primary = true, onClick = onImportPack)
             }
 
             RecessedWell(modifier = Modifier.fillMaxWidth()) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text(
-                        text = "Rating: ${state.stats.puzzleRating.toInt()} (RD ${state.stats.puzzleRd.toInt()})",
+                        text = "Rating: ${state.stats.puzzleRating.toInt()}",
                         style = MaterialTheme.typography.bodyMedium,
                         color = colors.fgPrimary,
                     )
@@ -78,7 +76,7 @@ fun PuzzlesPanel(
                 WorkspaceStateBanner(
                     state = WorkspaceUiState.Empty(
                         title = "No puzzles installed yet",
-                        detail = "Import a CC0 puzzle pack via the document picker to begin rated tactics training.",
+                        detail = "Import a puzzle pack to begin practicing tactics.",
                     ),
                     staticMotion = state.motionPreferences().isStatic,
                     onRetry = onImportPack,
@@ -90,11 +88,6 @@ fun PuzzlesPanel(
                     style = MaterialTheme.typography.bodyMedium,
                     color = colors.fgPrimary,
                 )
-                Text(
-                    text = "License: ${puzzle.sourceLicense} | FEN: ${puzzle.fen}",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = colors.fgSecondary,
-                )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -104,7 +97,7 @@ fun PuzzlesPanel(
                         value = moveInput,
                         onValueChange = { moveInput = it.take(10) },
                         singleLine = true,
-                        label = { Text("Solution move (UCI e.g. e2e4)") },
+                        label = { Text("Solution move (e.g. e2e4)") },
                         modifier = Modifier.weight(1f),
                     )
                     TactileButton(
@@ -146,7 +139,7 @@ fun OpeningsPanel(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("Opening Repertoire (SM-2)", style = MaterialTheme.typography.titleMedium, color = colors.fgPrimary)
+                Text("Opening Repertoire", style = MaterialTheme.typography.titleMedium, color = colors.fgPrimary)
                 TactileButton(label = "Import Openings", primary = true, onClick = onImportOpeningPack)
             }
 
@@ -154,7 +147,7 @@ fun OpeningsPanel(
                 WorkspaceStateBanner(
                     state = WorkspaceUiState.Empty(
                         title = "No opening lines scheduled yet",
-                        detail = "Import a CC0 opening pack or study PGN via the document picker to drill spaced-repetition lines.",
+                        detail = "Import an opening pack or PGN to practice with spaced repetition.",
                     ),
                     staticMotion = state.motionPreferences().isStatic,
                     onRetry = onImportOpeningPack,
@@ -180,14 +173,14 @@ fun OpeningsPanel(
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(active.lineId, style = MaterialTheme.typography.bodyMedium, color = colors.fgPrimary)
                         Text(
-                            text = "Reps: ${active.repetitions} | Interval: ${active.intervalDays}d | Ease: ${"%.2f".format(active.easeFactor)}",
+                            text = "Reps: ${active.repetitions} | Interval: ${active.intervalDays}d",
                             style = MaterialTheme.typography.labelMedium,
                             color = colors.fgSecondary,
                         )
                     }
                 }
 
-                Text("Grade recall (SM-2 0..5)", style = MaterialTheme.typography.labelMedium, color = colors.fgSecondary)
+                Text("Rate recall", style = MaterialTheme.typography.labelMedium, color = colors.fgSecondary)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -237,13 +230,13 @@ fun BoardEditorPanel(
 
     RaisedChromePanel(modifier = modifier.fillMaxWidth()) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("Board Editor (Strict FEN)", style = MaterialTheme.typography.titleMedium, color = colors.fgPrimary)
+            Text("Board Editor", style = MaterialTheme.typography.titleMedium, color = colors.fgPrimary)
 
             OutlinedTextField(
                 value = state.editor.fenInput,
                 onValueChange = onFenChange,
                 singleLine = true,
-                label = { Text("FEN string (max 128 chars)") },
+                label = { Text("Position (FEN)") },
                 modifier = Modifier.fillMaxWidth(),
             )
 
@@ -269,13 +262,13 @@ fun BoardEditorPanel(
                 }
             } else if (state.editor.validationOk) {
                 Text(
-                    text = "FEN passes strict king, pawn-rank, and turn-check validation.",
+                    text = "Valid position.",
                     style = MaterialTheme.typography.labelMedium,
                     color = colors.statusSuccessFg,
                 )
             }
 
-            Text("2D Piece Palette (crescent-finial Staunton)", style = MaterialTheme.typography.labelMedium, color = colors.fgSecondary)
+            Text("Piece palette", style = MaterialTheme.typography.labelMedium, color = colors.fgSecondary)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -289,14 +282,23 @@ fun BoardEditorPanel(
                 )
                 palettePieces.forEach { code ->
                     val selected = state.editor.selectedPalettePiece == code
+                    val isWhiteBrush = code.startsWith("w")
                     val shape = RoundedCornerShape(6.dp)
-                    val res = pieceDrawableRes(code)
+                    val tileBg = when {
+                        selected -> colors.boardSelectedDark
+                        isWhiteBrush -> colors.boardDark
+                        else -> colors.boardLight
+                    }
                     Box(
                         modifier = Modifier
                             .size(48.dp)
                             .clip(shape)
-                            .background(if (selected) colors.accentPrimary else colors.bgRecessed)
-                            .border(1.dp, if (selected) colors.focusRing else colors.borderControl, shape)
+                            .background(tileBg)
+                            .border(
+                                width = if (selected) 2.dp else 1.dp,
+                                color = if (selected) colors.focusRing else colors.borderControl,
+                                shape = shape,
+                            )
                             .clickable(
                                 role = Role.Button,
                                 onClickLabel = "Select palette piece $code",
@@ -304,13 +306,12 @@ fun BoardEditorPanel(
                             ),
                         contentAlignment = Alignment.Center,
                     ) {
-                        if (res != null) {
-                            Image(
-                                painter = painterResource(id = res),
-                                contentDescription = code,
-                                modifier = Modifier.size(34.dp),
-                            )
-                        }
+                        CrescentChessPiece(
+                            code = code,
+                            colors = colors,
+                            contentDescription = code,
+                            modifier = Modifier.size(34.dp),
+                        )
                     }
                 }
             }

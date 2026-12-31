@@ -69,7 +69,7 @@ fun WorkspaceStateBanner(
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(state.label, style = MaterialTheme.typography.titleMedium, color = colors.fgPrimary)
                 Text(
-                    text = if (staticMotion) "Static placeholder (reduced motion active)" else "Loading layout-matched rows",
+                    text = if (staticMotion) "Preparing view..." else "Loading...",
                     style = MaterialTheme.typography.labelMedium,
                     color = colors.fgSecondary,
                 )
@@ -82,48 +82,21 @@ fun WorkspaceStateBanner(
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Action could not be completed", style = MaterialTheme.typography.titleMedium, color = colors.statusDangerFg)
                 Text(state.userMessage, style = MaterialTheme.typography.bodyMedium, color = colors.fgPrimary)
-                Text(
-                    text = "Code: ${state.code} | Ref: ${state.traceId}",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = colors.fgSecondary,
-                )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     TactileButton(label = "Retry", primary = true, onClick = onRetry)
                     TactileButton(label = "Dismiss", onClick = onDismiss)
                 }
             }
         }
-        WorkspaceUiState.OfflineLocalOnly -> RecessedWell(modifier = modifier.fillMaxWidth()) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text("Local-only mode", style = MaterialTheme.typography.titleMedium, color = colors.statusInfoFg)
-                    Text(
-                        "Games, settings, and reviews stay on this device. Zero cloud sync.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = colors.fgSecondary,
-                    )
-                }
-                TactileButton(label = "Hide", onClick = onDismiss)
-            }
-        }
-        is WorkspaceUiState.ModelLocked -> RecessedWell(modifier = modifier.fillMaxWidth()) {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Maia-3 weights locked (fail-closed)", style = MaterialTheme.typography.titleMedium, color = colors.statusWarnFg)
-                Text(state.reason, style = MaterialTheme.typography.bodyMedium, color = colors.fgSecondary)
-                TactileButton(label = "Acknowledge", onClick = onDismiss)
-            }
-        }
+        WorkspaceUiState.OfflineLocalOnly -> Unit
+        is WorkspaceUiState.ModelLocked -> Unit
         is WorkspaceUiState.QuarantineRecovery -> RaisedChromePanel(modifier = modifier.fillMaxWidth()) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Database quarantined for safety", style = MaterialTheme.typography.titleMedium, color = colors.statusWarnFg)
+                Text("Saved game data needs attention", style = MaterialTheme.typography.titleMedium, color = colors.statusWarnFg)
                 Text(state.summary, style = MaterialTheme.typography.bodyMedium, color = colors.fgPrimary)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TactileButton(label = "Re-check backup", primary = true, onClick = onRetry)
-                    TactileButton(label = "Close notice", onClick = onDismiss)
+                    TactileButton(label = "Restore backup", primary = true, onClick = onRetry)
+                    TactileButton(label = "Dismiss", onClick = onDismiss)
                 }
             }
         }

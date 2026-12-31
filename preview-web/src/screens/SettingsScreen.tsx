@@ -1,41 +1,25 @@
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import {
-  CheckCircle2,
-  ChevronDown,
-  ChevronUp,
-  Download,
-  ExternalLink,
-  FileUp,
-  Loader2,
+  Check,
   Minus,
-  Moon,
   Plus,
   Scale,
   ShieldAlert,
-  ShieldCheck,
-  Sun,
   Trash2,
 } from 'lucide-react';
 import { BOARD_THEMES } from '../adapters/boardExport';
-import { exportPgnSevenTagRoster } from '../core/chessEngine';
+import { ChessPiece } from '../components/ChessPiece';
 import {
-  EU_AI_ACT_DISCLOSURE,
-  getMaia3PackStatus,
-  MAIA3_JS_SOURCE_URL,
-  MAIA3_SOURCE_URL,
-  ORT_WEB_SOURCE_URL,
-  REPO_SOURCE_URL,
-  STOCKFISH_JS_SOURCE_URL,
-} from '../core/parlorData';
-import {
-  buildRedactedDiagnostic,
-  sha256Hex,
   WIPE_CONFIRMATION_PHRASE,
   type AnimationSpeed,
   type AppSettings,
   type PersistedWorkspace,
 } from '../core/storage';
-import { sharedMaia3, type Maia3Snapshot } from '../engine/maia3WorkerClient';
+import {
+  THEME_TRIADS,
+  getThemeTriad,
+  resolveEffectiveBoardPalette,
+} from '../core/themeTriads';
 import type { EngineStatus } from '../engine/stockfishWorkerClient';
 
 function ParlorSwitch({
@@ -94,139 +78,185 @@ export interface SettingsScreenProps {
 
 export function SettingsScreen({
   workspace,
-  engineStatus,
   onUpdateSettings,
   onOpenLicenses,
   onWipeAllData,
-  onNotify,
 }: SettingsScreenProps) {
   const [wipeInput, setWipeInput] = useState('');
-  const [diagnosticOpen, setDiagnosticOpen] = useState(false);
-  const [diagnosticPreview, setDiagnosticPreview] = useState<string | null>(null);
-  const [techDetailsOpen, setTechDetailsOpen] = useState(false);
-  const [maiaState, setMaiaState] = useState<Maia3Snapshot>(() => sharedMaia3.getSnapshot());
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [resetOpen, setResetOpen] = useState(false);
   const s = workspace.settings;
-  const maiaPack = getMaia3PackStatus();
-
-  useEffect(() => {
-    return sharedMaia3.subscribe(setMaiaState);
-  }, []);
-
-  const isMaiaBusy =
-    maiaState.status === 'loading' ||
-    maiaState.status === 'verifying' ||
-    maiaState.status === 'initializing';
-
-  const handleVerifyMaia3 = async () => {
-    try {
-      await sharedMaia3.ensureLoaded();
-      onNotify('Maia-3 (5M) verified and ready');
-    } catch (err) {
-      if (err instanceof DOMException && err.name === 'AbortError') return;
-      onNotify(err instanceof Error ? err.message : 'Maia-3 verification failed');
-    }
-  };
-
-  const handleCustomOnnxPicked = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
-    try {
-      await sharedMaia3.verifyCustomFile(file);
-      onNotify(`Verified ${file.name}`);
-    } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'Custom model verification failed');
-    }
-  };
-
-  const handleExportFullBackup = async () => {
-    const gamesPgn = workspace.completedGames
-      .map((g) =>
-        exportPgnSevenTagRoster({
-          white: g.playerColor === 'w' ? 'Player' : g.opponentLabel,
-          black: g.playerColor === 'b' ? 'Player' : g.opponentLabel,
-          result: g.resultToken,
-          initialFen: g.initialFen,
-          moves: g.moves,
-        })
-      )
-      .join('\n\n');
-
-    const dataJson = JSON.stringify(workspace, null, 2);
-    const manifest = {
-      project: "Levi's Castle (Browser Preview)",
-      exportedAtIso: new Date().toISOString(),
-      files: {
-        'games.pgn': { bytes: gamesPgn.length, sha256: await sha256Hex(gamesPgn) },
-        'data.json': { bytes: dataJson.length, sha256: await sha256Hex(dataJson) },
-      },
-    };
-
-    const bundle = {
-      manifest,
-      gamesPgn,
-      data: workspace,
-    };
-
-    const blob = new Blob([JSON.stringify(bundle, null, 2)], {
-      type: 'application/json;charset=utf-8',
-    });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `levis-castle-backup-${Date.now()}.json`;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    URL.revokeObjectURL(url);
-    onNotify('Backup bundle exported');
-  };
-
-  const handleToggleDiagnostics = () => {
-    if (!diagnosticOpen && !diagnosticPreview) {
-      const report = buildRedactedDiagnostic({
-        errorCode: engineStatus.error ? 'ENGINE_ERROR' : 'NONE',
-        maia3Ready: maiaPack.enabled,
-        stockfishReady: engineStatus.status !== 'error',
-        savedGamesCount: workspace.completedGames.length,
-      });
-      setDiagnosticPreview(JSON.stringify(report, null, 2));
-    }
-    setDiagnosticOpen((o) => !o);
-  };
 
   return (
     <div className="flex flex-col gap-6" data-testid="settings-screen">
       <div>
         <h1 className="font-display text-2xl font-bold text-[var(--color-ivory)]">
-          Settings, Pack Manager and Legal
+          Settings
         </h1>
         <p className="text-sm text-[var(--color-ivory-muted)]">
-          Configure parlor aesthetics, board palette, engine depth budgets, pack status, and local storage.
+          Customize your board, appearance, sound, and preferences.
         </p>
       </div>
 
-      {/* Board Theme Swatches (P0-03) */}
+      {/* Unified Parlor Theme Selector (Chrome + Board + Pieces) */}
       <section className="lr-bevel-card flex flex-col gap-3 rounded-xl p-4 sm:p-5">
         <div>
           <h2 className="font-display text-base font-bold text-[var(--color-ivory)]">
-            Chessboard theme
+            Parlor theme
           </h2>
           <p className="text-xs text-[var(--color-ivory-muted)]">
-            Classic 2D parlor wood and mineral palettes applied to all boards across the app.
+            Updates interface surfaces, paired chessboard, and piece styling together.
           </p>
         </div>
 
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-6" role="radiogroup" aria-label="Chessboard palette">
+        <div
+          className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-5"
+          role="radiogroup"
+          aria-label="Parlor theme"
+        >
+          {THEME_TRIADS.map((triad) => {
+            const active = s.theme === triad.id;
+            const pairedBoard =
+              BOARD_THEMES.find((b) => b.id === triad.defaultBoard) ?? BOARD_THEMES[0];
+            return (
+              <button
+                key={triad.id}
+                type="button"
+                role="radio"
+                aria-checked={active}
+                data-testid={`theme-card-${triad.id}`}
+                onClick={() => onUpdateSettings({ ...s, theme: triad.id })}
+                className={`lr-press flex flex-col gap-2.5 rounded-xl border p-3 text-left transition-all ${
+                  active
+                    ? 'border-[var(--color-brass)] bg-[var(--color-brass-dim)] ring-2 ring-[var(--color-brass)]'
+                    : 'border-[var(--color-parlor-border)] bg-[var(--color-parlor-bg)] hover:border-[var(--color-brass)]'
+                }`}
+              >
+                {/* Mini Chrome + Paired 2x2 Board + Piece Preview */}
+                <div
+                  className="flex items-center justify-between gap-2 rounded-lg border p-2"
+                  style={{
+                    backgroundColor: triad.chromePreview.bg,
+                    borderColor: active ? triad.chromePreview.accent : 'rgba(128,128,128,0.28)',
+                  }}
+                >
+                  <div
+                    className="grid h-11 w-11 shrink-0 grid-cols-2 overflow-hidden rounded border"
+                    style={{
+                      borderColor: pairedBoard.frame,
+                      backgroundColor: pairedBoard.frame,
+                    }}
+                  >
+                    <span
+                      className="flex items-center justify-center"
+                      style={{ backgroundColor: pairedBoard.light }}
+                    >
+                      <ChessPiece type="k" color="w" className="h-4 w-4" palette={triad.pieces} />
+                    </span>
+                    <span
+                      className="flex items-center justify-center"
+                      style={{ backgroundColor: pairedBoard.dark }}
+                    >
+                      <ChessPiece type="q" color="b" className="h-4 w-4" palette={triad.pieces} />
+                    </span>
+                    <span
+                      className="flex items-center justify-center"
+                      style={{ backgroundColor: pairedBoard.dark }}
+                    >
+                      <ChessPiece type="n" color="w" className="h-4 w-4" palette={triad.pieces} />
+                    </span>
+                    <span
+                      className="flex items-center justify-center"
+                      style={{ backgroundColor: pairedBoard.light }}
+                    >
+                      <ChessPiece type="k" color="b" className="h-4 w-4" palette={triad.pieces} />
+                    </span>
+                  </div>
+
+                  <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+                    <span
+                      className="h-2.5 w-full rounded-sm"
+                      style={{ backgroundColor: triad.chromePreview.surface }}
+                    />
+                    <span
+                      className="h-2 w-2/3 rounded-sm"
+                      style={{ backgroundColor: triad.chromePreview.accent }}
+                    />
+                  </div>
+                </div>
+
+                <div className="flex items-start justify-between gap-1">
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold text-[var(--color-ivory)]">{triad.label}</p>
+                    <p className="text-[11px] text-[var(--color-ivory-muted)]">{triad.subtitle}</p>
+                  </div>
+                  {active && (
+                    <Check
+                      className="mt-0.5 h-4 w-4 shrink-0 text-[var(--color-brass-text)]"
+                      aria-hidden="true"
+                    />
+                  )}
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* Chessboard Swatches (Match theme + optional manual override) */}
+      <section className="lr-bevel-card flex flex-col gap-3 rounded-xl p-4 sm:p-5">
+        <div>
+          <h2 className="font-display text-base font-bold text-[var(--color-ivory)]">
+            Chessboard palette
+          </h2>
+          <p className="text-xs text-[var(--color-ivory-muted)]">
+            Keep the board paired with your Parlor theme or choose any wood or mineral surface.
+          </p>
+        </div>
+
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 md:grid-cols-7" role="radiogroup" aria-label="Chessboard palette">
+          {(() => {
+            const activeTriad = getThemeTriad(s.theme);
+            const matchBoard =
+              BOARD_THEMES.find((b) => b.id === activeTriad.defaultBoard) ?? BOARD_THEMES[0];
+            const isMatch = !s.boardPalette || s.boardPalette === 'match';
+            return (
+              <button
+                type="button"
+                role="radio"
+                aria-checked={isMatch}
+                data-testid="board-choice-match"
+                onClick={() => onUpdateSettings({ ...s, boardPalette: 'match' })}
+                className={`lr-press flex flex-col items-center gap-1.5 rounded-lg border p-2 transition-all ${
+                  isMatch
+                    ? 'border-[var(--color-brass)] bg-[var(--color-brass-dim)] ring-2 ring-[var(--color-brass)]'
+                    : 'border-[var(--color-parlor-border)] bg-[var(--color-parlor-bg)] hover:border-[var(--color-brass)]'
+                }`}
+              >
+                <div
+                  className="grid h-10 w-10 grid-cols-2 overflow-hidden rounded border border-black/30 shadow-inner"
+                  style={{ backgroundColor: matchBoard.frame }}
+                >
+                  <span style={{ backgroundColor: matchBoard.light }} />
+                  <span style={{ backgroundColor: matchBoard.dark }} />
+                  <span style={{ backgroundColor: matchBoard.dark }} />
+                  <span style={{ backgroundColor: matchBoard.light }} />
+                </div>
+                <span className="text-xs font-semibold text-[var(--color-ivory)]">
+                  Match theme
+                </span>
+              </button>
+            );
+          })()}
+
           {BOARD_THEMES.map((theme) => {
-            const active = (s.boardPalette || 'walnut') === theme.id;
+            const active = s.boardPalette === theme.id;
             return (
               <button
                 key={theme.id}
                 type="button"
                 role="radio"
                 aria-checked={active}
+                data-testid={`board-choice-${theme.id}`}
                 onClick={() => onUpdateSettings({ ...s, boardPalette: theme.id })}
                 className={`lr-press flex flex-col items-center gap-1.5 rounded-lg border p-2 transition-all ${
                   active
@@ -234,7 +264,6 @@ export function SettingsScreen({
                     : 'border-[var(--color-parlor-border)] bg-[var(--color-parlor-bg)] hover:border-[var(--color-brass)]'
                 }`}
               >
-                {/* 2x2 miniature square swatch */}
                 <div
                   className="grid h-10 w-10 grid-cols-2 overflow-hidden rounded border border-black/30 shadow-inner"
                   style={{ backgroundColor: theme.frame }}
@@ -256,41 +285,24 @@ export function SettingsScreen({
       {/* Appearance & Accessibility */}
       <section className="lr-bevel-card flex flex-col gap-4 rounded-xl p-4 sm:p-5">
         <h2 className="font-display text-base font-bold text-[var(--color-ivory)]">
-          Appearance and accessibility
+          Preferences and accessibility
         </h2>
 
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[var(--color-parlor-border)] bg-[var(--color-parlor-elevated)] p-3.5">
             <div className="min-w-0">
-              <p className="text-xs font-semibold text-[var(--color-ivory)]">Parlor theme</p>
-              <p className="text-[11px] text-[var(--color-ivory-muted)]">Switch between Parlor Dark and Parlor Light</p>
+              <p className="text-xs font-semibold text-[var(--color-ivory)]">Active look</p>
+              <p className="text-[11px] text-[var(--color-ivory-muted)]">
+                {getThemeTriad(s.theme).label} with{' '}
+                {BOARD_THEMES.find(
+                  (b) => b.id === resolveEffectiveBoardPalette(s.theme, s.boardPalette)
+                )?.label ?? 'Walnut'}{' '}
+                board
+              </p>
             </div>
-            <div className="flex shrink-0 items-center gap-1">
-              <button
-                type="button"
-                onClick={() => onUpdateSettings({ ...s, theme: 'dark' })}
-                className={`lr-press inline-flex min-h-[34px] items-center gap-1.5 rounded-md border px-2.5 text-xs font-semibold ${
-                  s.theme === 'dark'
-                    ? 'border-[var(--color-brass)] bg-[var(--color-brass)] text-[var(--color-brass-ink)]'
-                    : 'border-[var(--color-parlor-border)] bg-[var(--color-parlor-bg)] text-[var(--color-ivory)] hover:border-[var(--color-brass)]'
-                }`}
-              >
-                <Moon className="h-3.5 w-3.5" />
-                Dark
-              </button>
-              <button
-                type="button"
-                onClick={() => onUpdateSettings({ ...s, theme: 'light' })}
-                className={`lr-press inline-flex min-h-[34px] items-center gap-1.5 rounded-md border px-2.5 text-xs font-semibold ${
-                  s.theme === 'light'
-                    ? 'border-[var(--color-brass)] bg-[var(--color-brass)] text-[var(--color-brass-ink)]'
-                    : 'border-[var(--color-parlor-border)] bg-[var(--color-parlor-bg)] text-[var(--color-ivory)] hover:border-[var(--color-brass)]'
-                }`}
-              >
-                <Sun className="h-3.5 w-3.5" />
-                Light
-              </button>
-            </div>
+            <span className="rounded-md border border-[var(--color-parlor-border-strong)] bg-[var(--color-parlor-bg)] px-2.5 py-1 text-xs font-semibold text-[var(--color-brass-text)]">
+              {s.boardPalette === 'match' ? 'Paired' : 'Custom board'}
+            </span>
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[var(--color-parlor-border)] bg-[var(--color-parlor-elevated)] p-3.5">
@@ -336,14 +348,14 @@ export function SettingsScreen({
             checked={s.soundEnabled}
             onChange={(next) => onUpdateSettings({ ...s, soundEnabled: next })}
             label="Subtle parlor audio"
-            description="Gentle Web Audio clicks on moves, captures, and check"
+            description="Soft sound effects on moves, captures, and check"
             testId="switch-sound"
           />
 
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[var(--color-parlor-border)] bg-[var(--color-parlor-elevated)] p-3.5">
             <div className="min-w-0">
-              <p className="text-xs font-semibold text-[var(--color-ivory)]">Stockfish review depth</p>
-              <p className="text-[11px] text-[var(--color-ivory-muted)]">Depth budget per ply during Game Review</p>
+              <p className="text-xs font-semibold text-[var(--color-ivory)]">Analysis depth</p>
+              <p className="text-[11px] text-[var(--color-ivory-muted)]">How deeply moves are checked during Game Review</p>
             </div>
             <div
               className="flex shrink-0 items-center gap-1.5 rounded-lg border border-[var(--color-parlor-border-strong)] bg-[var(--color-parlor-bg)] p-1"
@@ -351,7 +363,7 @@ export function SettingsScreen({
             >
               <button
                 type="button"
-                aria-label="Decrease review depth"
+                aria-label="Decrease analysis depth"
                 disabled={s.stockfishReviewDepth <= 8}
                 onClick={() =>
                   onUpdateSettings({
@@ -371,7 +383,7 @@ export function SettingsScreen({
               </span>
               <button
                 type="button"
-                aria-label="Increase review depth"
+                aria-label="Increase analysis depth"
                 disabled={s.stockfishReviewDepth >= 16}
                 onClick={() =>
                   onUpdateSettings({
@@ -388,314 +400,70 @@ export function SettingsScreen({
         </div>
       </section>
 
-      {/* Model Pack Manager */}
-      <section className="lr-bevel-card hidden flex-col gap-3 rounded-xl p-4 sm:p-5">
-        <h2 className="font-display text-base font-bold text-[var(--color-ivory)]">
-          Model and engine pack manager
-        </h2>
-
-        <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2">
-          <div className="flex flex-col gap-1.5 rounded-lg border border-[var(--color-parlor-border)] bg-[var(--color-parlor-elevated)] p-4">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-[var(--color-ivory)]">
-                Stockfish 19 Lite WASM
-              </span>
-              <span className="font-mono-tabular inline-flex items-center gap-1 text-[11px] font-semibold text-[var(--color-emerald-accent)]">
-                <CheckCircle2 className="h-3.5 w-3.5" />
-                {engineStatus.status === 'error' ? 'ERROR' : 'READY'}
-              </span>
-            </div>
-            <p className="text-[11px] leading-relaxed text-[var(--color-ivory-muted)]">
-              Single-threaded WebAssembly engine (<code className="font-mono-tabular">stockfish-19-lite-single.wasm</code>, ~1.8 MB) running inside an isolated Web Worker via UCI protocol. License: GPL-3.0.
-            </p>
-            {engineStatus.error && (
-              <p className="text-xs text-[var(--color-crimson-accent)]">{engineStatus.error}</p>
-            )}
-          </div>
-
-          <div
-            data-testid="maia3-pack-card"
-            className="flex flex-col gap-2.5 rounded-lg border border-[var(--color-parlor-border)] bg-[var(--color-parlor-elevated)] p-4"
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-xs font-semibold text-[var(--color-ivory)]">
-                Maia-3 (5M)
-              </span>
-              {maiaState.status === 'ready' ? (
-                <span className="inline-flex items-center gap-1 rounded-full border border-[var(--color-emerald-accent)]/40 bg-[var(--color-emerald-accent)]/12 px-2.5 py-0.5 text-[11px] font-semibold text-[var(--color-emerald-accent)]">
-                  <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
-                  Ready
-                </span>
-              ) : isMaiaBusy ? (
-                <span className="inline-flex items-center gap-1 rounded-full border border-[var(--color-brass)]/50 bg-[var(--color-brass-dim)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--color-brass-text)]">
-                  <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
-                  {maiaState.status === 'verifying'
-                    ? 'Verifying'
-                    : maiaState.status === 'initializing'
-                    ? 'Starting'
-                    : `${maiaState.progress?.percent ?? 0}%`}
-                </span>
-              ) : maiaState.status === 'error' ? (
-                <span className="inline-flex items-center gap-1 rounded-full border border-[var(--color-crimson-accent)]/50 bg-[var(--color-crimson-accent)]/12 px-2.5 py-0.5 text-[11px] font-semibold text-[var(--color-crimson-accent)]">
-                  <ShieldAlert className="h-3 w-3" aria-hidden="true" />
-                  Error
-                </span>
-              ) : (
-                <span className="inline-flex items-center gap-1 rounded-full border border-[var(--color-brass)]/45 bg-[var(--color-brass-dim)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--color-brass-text)]">
-                  <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
-                  Included · Click to verify
-                </span>
-              )}
-            </div>
-
-            <p className="text-[11px] leading-relaxed text-[var(--color-ivory-muted)]">
-              Human-like neural chess engine (600–2600 Elo) bundled locally with zero CDN download. Loads lazily on first Maia-3 match or when verified below. License: AGPL-3.0.
-            </p>
-
-            {isMaiaBusy && maiaState.progress && (
-              <div className="space-y-1">
-                <div className="flex items-center justify-between text-[11px] text-[var(--color-ivory-muted)]">
-                  <span>{maiaState.progress.message}</span>
-                  <span className="font-mono-tabular text-[var(--color-brass-text)]">
-                    {maiaState.progress.percent}%
-                  </span>
-                </div>
-                <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--color-parlor-bg)]">
-                  <div
-                    className="h-full rounded-full bg-[var(--color-brass)] transition-[width] duration-150"
-                    style={{ width: `${Math.max(4, maiaState.progress.percent)}%` }}
-                  />
-                </div>
-              </div>
-            )}
-
-            {maiaState.error && (
-              <p role="alert" className="text-xs text-[var(--color-crimson-accent)]">
-                {maiaState.error}
-              </p>
-            )}
-
-            <div className="flex flex-wrap items-center gap-2 pt-0.5">
-              {isMaiaBusy ? (
-                <button
-                  type="button"
-                  onClick={() => sharedMaia3.cancelLoading()}
-                  className="lr-press inline-flex min-h-[34px] items-center gap-1.5 rounded-md border border-[var(--color-parlor-border-strong)] bg-[var(--color-parlor-bg)] px-3 text-[11px] font-semibold text-[var(--color-ivory)] hover:border-[var(--color-crimson-accent)]"
-                >
-                  Cancel
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  data-testid="verify-maia3-btn"
-                  onClick={() => void handleVerifyMaia3()}
-                  className="lr-press inline-flex min-h-[34px] items-center gap-1.5 rounded-md border border-[var(--color-brass)] bg-[var(--color-brass)] px-3 text-[11px] font-semibold text-[var(--color-brass-ink)] hover:bg-[var(--color-brass-hover)]"
-                >
-                  <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
-                  {maiaState.status === 'ready' ? 'Re-verify model' : 'Preload & verify'}
-                </button>
-              )}
-
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept=".onnx"
-                onChange={(e) => void handleCustomOnnxPicked(e)}
-                className="hidden"
-                aria-label="Inspect or import custom .onnx file"
-              />
-              <button
-                type="button"
-                onClick={() => fileInputRef.current?.click()}
-                className="lr-press inline-flex min-h-[34px] items-center gap-1.5 rounded-md border border-[var(--color-parlor-border)] bg-[var(--color-parlor-bg)] px-3 text-[11px] font-medium text-[var(--color-ivory-muted)] hover:border-[var(--color-brass)] hover:text-[var(--color-ivory)]"
-              >
-                <FileUp className="h-3.5 w-3.5" aria-hidden="true" />
-                Inspect / import custom .onnx
-              </button>
-
-              <button
-                type="button"
-                aria-expanded={techDetailsOpen}
-                onClick={() => setTechDetailsOpen((v) => !v)}
-                className="lr-press ml-auto inline-flex min-h-[34px] items-center gap-1 rounded-md px-2 text-[11px] font-medium text-[var(--color-ivory-subtle)] hover:text-[var(--color-ivory)]"
-              >
-                Technical details
-                {techDetailsOpen ? (
-                  <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" />
-                ) : (
-                  <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
-                )}
-              </button>
-            </div>
-
-            {techDetailsOpen && (
-              <dl
-                data-testid="maia3-tech-details"
-                className="mt-1 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 rounded-md border border-[var(--color-parlor-border)] bg-[var(--color-parlor-bg)] p-3 font-mono-tabular text-[10.5px] text-[var(--color-ivory-muted)]"
-              >
-                <dt className="text-[var(--color-ivory-subtle)]">File</dt>
-                <dd>{maiaPack.filename}</dd>
-                <dt className="text-[var(--color-ivory-subtle)]">Size</dt>
-                <dd>{maiaPack.expectedBytes.toLocaleString()} bytes</dd>
-                <dt className="text-[var(--color-ivory-subtle)]">SHA-256</dt>
-                <dd className="break-all">{maiaPack.sha256 ?? 'unpinned'}</dd>
-                <dt className="text-[var(--color-ivory-subtle)]">License</dt>
-                <dd>{maiaPack.upstreamLicense ?? 'unknown'}</dd>
-                <dt className="text-[var(--color-ivory-subtle)]">Policy</dt>
-                <dd>Fail-closed (verified before ONNX session init)</dd>
-                <dt className="text-[var(--color-ivory-subtle)]">Runtime</dt>
-                <dd>Single-threaded WASM (no COOP/COEP required)</dd>
-              </dl>
-            )}
-          </div>
-        </div>
-      </section>
-
-      {/* Legal & Licenses */}
+      {/* About & Notices + Reset game data */}
       <section className="lr-bevel-card flex flex-col gap-3 rounded-xl p-4 sm:p-5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="font-display text-base font-bold text-[var(--color-ivory)]">
-              Legal notices and open source
+              About &amp; Notices
             </h2>
             <p className="mt-0.5 text-xs text-[var(--color-ivory-muted)]">
-              Transparency details, source links, and third-party notices.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={onOpenLicenses}
-            className="lr-press inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[var(--color-brass)] bg-[var(--color-brass-dim)] px-3 text-xs font-semibold text-[var(--color-ivory)] hover:bg-[var(--color-brass)] hover:text-[var(--color-brass-ink)]"
-          >
-            <Scale className="h-3.5 w-3.5" />
-            View licenses
-          </button>
-        </div>
-
-        <p className="text-xs leading-relaxed text-[var(--color-ivory-subtle)]">
-          {EU_AI_ACT_DISCLOSURE}
-        </p>
-
-        <div className="flex flex-wrap gap-2 pt-1">
-          <a
-            href={REPO_SOURCE_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="lr-press inline-flex min-h-[34px] items-center gap-1.5 rounded-md border border-[var(--color-parlor-border)] bg-[var(--color-parlor-bg)] px-3 text-[11px] font-medium text-[var(--color-ivory)] hover:border-[var(--color-brass)]"
-          >
-            <ExternalLink className="h-3 w-3 text-[var(--color-brass-text)]" />
-            Source (AGPL-3.0-or-later)
-          </a>
-          <a
-            href={STOCKFISH_JS_SOURCE_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="lr-press inline-flex min-h-[34px] items-center gap-1.5 rounded-md border border-[var(--color-parlor-border)] bg-[var(--color-parlor-bg)] px-3 text-[11px] font-medium text-[var(--color-ivory)] hover:border-[var(--color-brass)]"
-          >
-            <ExternalLink className="h-3 w-3 text-[var(--color-brass-text)]" />
-            Stockfish.js (GPL-3.0)
-          </a>
-          <a
-            href={MAIA3_SOURCE_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="lr-press inline-flex min-h-[34px] items-center gap-1.5 rounded-md border border-[var(--color-parlor-border)] bg-[var(--color-parlor-bg)] px-3 text-[11px] font-medium text-[var(--color-ivory)] hover:border-[var(--color-brass)]"
-          >
-            <ExternalLink className="h-3 w-3 text-[var(--color-brass-text)]" />
-            Maia-3 (AGPL-3.0)
-          </a>
-          <a
-            href={MAIA3_JS_SOURCE_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="lr-press inline-flex min-h-[34px] items-center gap-1.5 rounded-md border border-[var(--color-parlor-border)] bg-[var(--color-parlor-bg)] px-3 text-[11px] font-medium text-[var(--color-ivory)] hover:border-[var(--color-brass)]"
-          >
-            <ExternalLink className="h-3 w-3 text-[var(--color-brass-text)]" />
-            maia3-js (MIT)
-          </a>
-          <a
-            href={ORT_WEB_SOURCE_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="lr-press inline-flex min-h-[34px] items-center gap-1.5 rounded-md border border-[var(--color-parlor-border)] bg-[var(--color-parlor-bg)] px-3 text-[11px] font-medium text-[var(--color-ivory)] hover:border-[var(--color-brass)]"
-          >
-            <ExternalLink className="h-3 w-3 text-[var(--color-brass-text)]" />
-            onnxruntime-web (MIT)
-          </a>
-          <a
-            href="/licenses/GPL-3.0.txt"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="lr-press inline-flex min-h-[34px] items-center gap-1.5 rounded-md border border-[var(--color-parlor-border)] bg-[var(--color-parlor-bg)] px-3 text-[11px] font-medium text-[var(--color-ivory)] hover:border-[var(--color-brass)]"
-          >
-            <ExternalLink className="h-3 w-3 text-[var(--color-brass-text)]" />
-            Stockfish GPL-3.0 text
-          </a>
-        </div>
-      </section>
-
-      {/* Backup, Collapsible Diagnostics & Local Wipe */}
-      <section className="lr-bevel-card hidden flex-col gap-4 rounded-xl p-4 sm:p-5">
-        <h2 className="font-display text-base font-bold text-[var(--color-ivory)]">
-          Data backup and local storage
-        </h2>
-
-        <div className="flex flex-wrap gap-2">
-          <button
-            type="button"
-            onClick={handleExportFullBackup}
-            className="lr-press inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[var(--color-parlor-border-strong)] bg-[var(--color-parlor-surface)] px-3.5 text-xs font-medium text-[var(--color-ivory)] hover:border-[var(--color-brass)]"
-          >
-            <Download className="h-3.5 w-3.5" />
-            Export full backup (PGN + JSON)
-          </button>
-
-          <button
-            type="button"
-            onClick={handleToggleDiagnostics}
-            className="lr-press inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[var(--color-parlor-border)] bg-[var(--color-parlor-bg)] px-3.5 text-xs font-medium text-[var(--color-ivory-muted)] hover:text-[var(--color-ivory)]"
-          >
-            {diagnosticOpen ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
-            Redacted diagnostics
-          </button>
-        </div>
-
-        {diagnosticOpen && diagnosticPreview && (
-          <pre className="lr-scroll max-h-[220px] overflow-auto rounded-lg border border-[var(--color-parlor-border)] bg-[var(--color-parlor-bg)] p-3 font-mono-tabular text-[11px] leading-relaxed text-[var(--color-ivory-muted)]">
-            {diagnosticPreview}
-          </pre>
-        )}
-
-        <div className="flex flex-col gap-2.5 rounded-lg border border-[var(--color-crimson-accent)]/50 bg-[var(--color-parlor-bg)] p-4">
-          <div className="flex items-start gap-2">
-            <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-[var(--color-crimson-accent)]" />
-            <p className="text-xs text-[var(--color-ivory)]">
-              Type <code className="font-mono-tabular font-bold text-[var(--color-brass-text)]">{WIPE_CONFIRMATION_PHRASE}</code> to permanently erase all locally saved games, reviews, ratings, and settings from your browser.
+              Credits, licenses, and open-source notices.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <input
-              type="text"
-              value={wipeInput}
-              onChange={(e) => setWipeInput(e.target.value)}
-              placeholder={WIPE_CONFIRMATION_PHRASE}
-              aria-label="Confirmation phrase to erase local data"
-              className="font-mono-tabular min-h-[40px] min-w-[220px] flex-1 rounded-lg border border-[var(--color-parlor-border-strong)] bg-[var(--color-parlor-surface)] px-3 text-xs text-[var(--color-ivory)] placeholder:text-[var(--color-ivory-subtle)] focus:border-[var(--color-crimson-accent)] focus:outline-none"
-            />
             <button
               type="button"
-              disabled={wipeInput.trim() !== WIPE_CONFIRMATION_PHRASE}
-              onClick={() => {
-                setWipeInput('');
-                onWipeAllData();
-              }}
-              className="lr-press inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-[var(--color-crimson-accent)] px-4 text-xs font-semibold text-white disabled:opacity-30"
+              onClick={onOpenLicenses}
+              className="lr-press inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[var(--color-parlor-border-strong)] bg-[var(--color-parlor-elevated)] px-3 text-xs font-medium text-[var(--color-ivory)] hover:border-[var(--color-brass)]"
             >
-              <Trash2 className="h-3.5 w-3.5" />
-              Wipe local data
+              <Scale className="h-3.5 w-3.5" aria-hidden="true" />
+              About &amp; Notices
+            </button>
+            <button
+              type="button"
+              onClick={() => setResetOpen((prev) => !prev)}
+              className="lr-press inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[var(--color-parlor-border)] bg-[var(--color-parlor-bg)] px-3 text-xs font-medium text-[var(--color-ivory-muted)] hover:border-[var(--color-crimson-accent)] hover:text-[var(--color-crimson-accent)]"
+            >
+              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+              Reset game data
             </button>
           </div>
         </div>
+
+        {resetOpen && (
+          <div className="mt-1 flex flex-col gap-2.5 rounded-lg border border-[var(--color-crimson-accent)]/50 bg-[var(--color-parlor-bg)] p-4">
+            <div className="flex items-start gap-2">
+              <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-[var(--color-crimson-accent)]" aria-hidden="true" />
+              <p className="text-xs text-[var(--color-ivory)]">
+                Type <code className="font-mono-tabular font-bold text-[var(--color-brass-text)]">{WIPE_CONFIRMATION_PHRASE}</code> to permanently erase all saved games, reviews, ratings, and settings.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                type="text"
+                value={wipeInput}
+                onChange={(e) => setWipeInput(e.target.value)}
+                placeholder={WIPE_CONFIRMATION_PHRASE}
+                aria-label="Confirmation phrase to reset game data"
+                className="font-mono-tabular min-h-[40px] min-w-[220px] flex-1 rounded-lg border border-[var(--color-parlor-border-strong)] bg-[var(--color-parlor-surface)] px-3 text-xs text-[var(--color-ivory)] placeholder:text-[var(--color-ivory-subtle)] focus:border-[var(--color-crimson-accent)] focus:outline-none"
+              />
+              <button
+                type="button"
+                disabled={wipeInput.trim() !== WIPE_CONFIRMATION_PHRASE}
+                onClick={() => {
+                  setWipeInput('');
+                  setResetOpen(false);
+                  onWipeAllData();
+                }}
+                className="lr-press inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-[var(--color-crimson-accent)] px-4 text-xs font-semibold text-white disabled:opacity-30"
+              >
+                <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                Reset game data
+              </button>
+            </div>
+          </div>
+        )}
       </section>
     </div>
   );

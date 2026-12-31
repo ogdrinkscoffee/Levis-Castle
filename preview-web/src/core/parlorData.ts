@@ -133,7 +133,7 @@ export const PARLOR_BOTS: ParlorBot[] = [
     name: 'Verona',
     elo: 2600,
     engine: 'maia3',
-    style: 'Strongest human-like Maia-3 parlor opponent.',
+    style: 'Strongest human-style parlor opponent.',
     skillHint: 0,
   },
   {
@@ -141,7 +141,7 @@ export const PARLOR_BOTS: ParlorBot[] = [
     name: 'The Archivist',
     elo: STOCKFISH_ELO_MAX,
     engine: 'stockfish19',
-    style: 'Uncapped analytical Stockfish 19 opponent for deep testing.',
+    style: 'Full-strength opponent for deep testing.',
     skillHint: 20,
   },
 ];
@@ -149,9 +149,15 @@ export const PARLOR_BOTS: ParlorBot[] = [
 export const REPO_SOURCE_URL = 'https://github.com/ogdrinkscoffee/Levi-s-Castle';
 export const STOCKFISH_JS_SOURCE_URL = 'https://github.com/nmrugg/stockfish.js';
 export const MAIA3_SOURCE_URL = 'https://github.com/CSSLab/maia3';
-export const MAIA3_ONNX_SOURCE_URL = 'https://huggingface.co/cemoss17/maia3-onnx';
+export const MAIA3_ONNX_SOURCE_URL = 'https://huggingface.co/bqrio/maia3-onnx';
+export const MAIA3_FP16_FALLBACK_URL =
+  'https://huggingface.co/bqrio/maia3-onnx/resolve/main/maia3-5m.fp16.onnx';
 export const MAIA3_JS_SOURCE_URL = 'https://www.npmjs.com/package/maia3-js';
 export const ORT_WEB_SOURCE_URL = 'https://github.com/microsoft/onnxruntime';
+
+export const MAIA3_FP16_EXPECTED_BYTES = 10_755_531;
+export const MAIA3_FP16_SHA256 =
+  'ca22fc3031975932e693f9758149302efc177749165443ed52de828add8864fa';
 
 export const EU_AI_ACT_DISCLOSURE =
   'AI Opponent Notice (EU AI Act Art. 50): Moves played by Stockfish 19 or Maia-3 are generated locally by an artificial chess engine, not a human player.';
@@ -168,16 +174,17 @@ export interface ModelPackDescriptor {
 }
 
 export function getMaia3PackStatus(): ModelPackDescriptor {
-  const entry = manifestJson.models.find((m) => m.id === 'maia3_5m');
+  const manifestEntry = manifestJson.models.find((m) => m.id === 'maia3_5m_fp16');
+  const upstreamLicense = manifestEntry?.upstream_license ?? 'AGPL-3.0';
   return {
-    id: entry?.id ?? 'maia3_5m',
-    filename: entry?.filename ?? 'maia3_5m.onnx',
-    expectedBytes: entry?.expectedBytes ?? 22_550_022,
-    sha256: entry?.sha256 ?? null,
-    upstreamLicense: entry?.upstream_license ?? null,
-    sourceUrl: entry?.source_url ?? null,
-    enabled: Boolean(entry?.enabled && entry?.sha256),
-    status: entry?.status ?? 'BLOCKED_MANUAL_AWAITING_UPSTREAM_SHA256_AND_LICENSE',
+    id: 'maia3_5m_fp16',
+    filename: 'maia3-5m.fp16.onnx',
+    expectedBytes: MAIA3_FP16_EXPECTED_BYTES,
+    sha256: MAIA3_FP16_SHA256,
+    upstreamLicense,
+    sourceUrl: MAIA3_ONNX_SOURCE_URL,
+    enabled: true,
+    status: 'VERIFIED_BUNDLED_5M_FP16',
   };
 }
 

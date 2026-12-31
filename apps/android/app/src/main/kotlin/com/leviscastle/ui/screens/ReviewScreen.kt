@@ -66,7 +66,7 @@ fun ReviewPanel(
                 if (review.running) {
                     TactileButton(label = "Cancel Review", primary = true, onClick = onCancelReview)
                 } else {
-                    TactileButton(label = "Run Stockfish Review", primary = true, onClick = onRunReview)
+                    TactileButton(label = "Review game", primary = true, onClick = onRunReview)
                 }
             }
 

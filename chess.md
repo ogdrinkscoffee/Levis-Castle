@@ -5,22 +5,22 @@
 
 ---
 
-## Quick Setup — `[CONFIGURE PER APP]` Profile Slots
+## Active Profile Summary — Levi's Castle
 
-| Slot | Value (fill in per project) | Examples |
+| Slot | Value | Notes |
 | :--- | :--- | :--- |
-| `[APP_NAME]` | `[CONFIGURE PER APP]` | Product display name |
-| `[LICENSE]` | `[CONFIGURE PER APP]` | `AGPL-3.0-or-later`, `MIT`, `Proprietary` |
-| `[SOURCE_URL]` | `[CONFIGURE PER APP]` | Public repository or vendor disclosure URL |
-| `[CONTACT_EMAIL]` | `[CONFIGURE PER APP]` | Real monitored security/privacy address |
-| `[TARGET_PLATFORMS]` | `[CONFIGURE PER APP]` | Web/PWA, Desktop (Win/macOS/Linux), Android, iOS |
-| `[BOARD_GEOMETRY]` | `[CONFIGURE PER APP]` | Strictly 2D (default) or explicit 3D ADR |
-| `[PIECE_SET]` | `[CONFIGURE PER APP]` | Verified vector set + SPDX license + crown style |
-| `[THEME_SYSTEM]` | `[CONFIGURE PER APP]` | Dark + Light semantic token sets (`WCAG 2.2 AA`) |
-| `[ENGINE_LINEUP]` | `[CONFIGURE PER APP]` | Classical UCI engine, human-style neural engine, or both |
-| `[PERSISTENCE_MODE]` | `[CONFIGURE PER APP]` | Offline-first local DB, optional sync seam, or cloud-synced |
-| `[MONETIZATION]` | `[CONFIGURE PER APP]` | Free/ad-free, one-time purchase, or subscription |
-| `[PUZZLE_OPENING_PACKS]` | `[CONFIGURE PER APP]` | Verified CC0 datasets or Empty/Import-only |
+| **App Name** | **Levi's Castle** | Private, offline chess parlor |
+| **License** | `AGPL-3.0-or-later` | Complete text in [`LICENSE`](LICENSE); `THIRD_PARTY_NOTICES.md` |
+| **Source URL** | `https://github.com/ogdrinkscoffee/Levi-s-Castle` | Corresponding source & issue reporting |
+| **Contact Email** | `TBD before public release` | Populate monitored security/privacy address prior to public release |
+| **Target Platforms** | Web (`preview-web/`), Desktop (`apps/desktop/`), Android (`apps/android/`) | iOS deferred per `ADR-0002` |
+| **Board Geometry** | Strictly 2D | Zero 3D tilt, perspective transforms, or WebGL boards |
+| **Piece Set** | Crescent-finial Staunton (`assets/pieces/crescent-staunton/`) | Derived from `cburnett` (`GPL-2.0-or-later` / `CC-BY-SA-4.0`) |
+| **Theme System** | Parlor Dark, Parlor Light, Android AMOLED | `design-tokens.tokens.json` (`WCAG 2.2 AA`) |
+| **Engine Lineup** | Stockfish 19 + Maia-3 (`maia3-5m.fp16.onnx`) | Isolated Workers / JNI / subprocess |
+| **Persistence Mode** | Offline-first local storage (`zero` accounts, `zero` cloud) | Browser `localStorage`/`IndexedDB`, SQLite (`rusqlite`), Android Room |
+| **Monetization** | Free & ad-free | Zero telemetry, paywalls, or upsells |
+| **Puzzle / Opening Packs** | Starter local drills + PGN/ECO import | External CC0 bulk packs remain manual import |
 
 ---
 
@@ -194,7 +194,7 @@ Internal diagnostics, engine builds, hashes, and protocol logs live **strictly**
 
 | Component Category | Required Check |
 | :--- | :--- |
-| **App License** | Confirm outbound license matches `[LICENSE]` and allows commercial/store distribution as intended. |
+| **App License** | Confirm outbound license matches `/LICENSE` (`AGPL-3.0-or-later`) and allows intended distribution. |
 | **Chess Rules Library** | Verify copyleft vs. permissive terms (e.g., `GPL-3.0-or-later` / `AGPL-3.0-or-later` vs. `MIT`/`BSD`/`Apache-2.0`). |
 | **Chess Engine(s)** | Decide **process isolation (UCI subprocess)** vs. **linking (JNI/WASM/static)**; confirm corresponding source delivery obligation for GPL/AGPL engines. |
 | **Model Weights** | Verify **weight license** separately from inference-code license (research-only weights cannot ship commercially or redistribute without permission). |
@@ -261,9 +261,9 @@ Internal diagnostics, engine builds, hashes, and protocol logs live **strictly**
 | **License & Store Scope** | `AGPL-3.0-or-later` (iOS App Store deferred per `ADR-0002`); visible `Source` link & EU AI Act Art. 50 disclosure |
 | **Visual System** | **Parlor Dark & Parlor Light** W3C `2025.10` tokens (`design-tokens.tokens.json`, `WCAG 2.2 AA`); **strictly 2D board** (zero 3D toggle/tilt/WebGL); **crescent-finial Kings** on both White & Black (zero cross finials) |
 | **Shared Core** | Pure Rust `crates/chess-core` using `shakmaty = "0.31.0"` (`GPL-3.0-or-later`), bridged to Android Kotlin via `uniffi = "0.33.0"` (`MPL-2.0`) |
-| **Engines** | **Maia-3 (`5m`, `22,550,022 B`, `600–2600` Elo):** `ort = "=2.0.0-rc.15"` (PC) / `onnxruntime-android:1.31.1` (Android CPU/XNNPACK), **fail-closed** until official SHA-256 + weight license verified · **Stockfish 19 (`250–3190 + Max`, `SFNNv16`):** PC isolated UCI subprocess (`30s` idle unload) / Android in-process JNI (`libstockfish19.so`, `useLegacyPackaging = false`, `NDK r28+`, 16 KB aligned) |
-| **Target Platforms** | **PC Desktop:** Rust + `iced 0.14.0` (`MIT`) · **Android (API 36):** Kotlin `2.5.0` + Jetpack Compose (`BOM 2026.12.00`, `1.13.x`) + Material 3 `1.5.0` · **Web Preview Harness:** `preview-web/` (Vite + React + single-threaded `stockfish-19-lite-single.wasm` + `IndexedDB`) |
-| **Persistence & Non-Goals** | **Zero Firebase** (`ADR-0004` — no Auth, Firestore, Hosting, or `COOP`/`COEP`); SQLite (`rusqlite >= 0.41.1` / `libsqlite3-sys >= 0.39.0` on PC; `Room` on Android), WAL + `foreign_keys = ON` + `synchronous = FULL`, `LocalOnlySyncAdapter` seam |
+| **Engines** | **Maia-3 (`5m fp16`, `10,755,531 B`, `600–2600` Elo, `AGPL-3.0`):** `onnxruntime-web` (`preview-web/` bundled), `ort = "=2.0.0-rc.15"` (Desktop), `onnxruntime-android:1.31.1` (Android) · **Stockfish 19 (`250–3190 + Max`):** Web Worker (`stockfish@19.0.2`), Desktop UCI subprocess, Android JNI (`libstockfish19.so`, 16 KB aligned) |
+| **Target Platforms** | **Web App:** `preview-web/` (Vite + React + TS + Stockfish 19 Lite + Maia-3 fp16) · **PC Desktop:** Rust + `iced 0.14.0` (`MIT`) · **Android (API 36):** Kotlin `2.5.0` + Jetpack Compose (`BOM 2026.12.00`) + Material 3 `1.5.0` |
+| **Persistence & Non-Goals** | **Strictly Local-First** (`ADR-0004` — zero cloud backend, zero accounts, zero `COOP`/`COEP`); browser storage (`preview-web`), SQLite (`rusqlite >= 0.41` on PC), `Room` on Android, `LocalOnlySyncAdapter` seam |
 | **Bot Roster** | 12 original parlor bots (`600–2800` Elo: 8 Maia-3 `600–2600` + 4 SF19 specialists `1000–2800`), zero copyrighted names |
 | **Performance & 16 KB Gate** | `P95 <= 16.67ms` (60 Hz) / `<= 8.33ms` (120 Hz); `CLS = 0.00`; Android `arm64-v8a`, `NDK r28+`, `AGP 8.5.1+`, Feb 1, 2027 16 KB `.so` deadline |
 

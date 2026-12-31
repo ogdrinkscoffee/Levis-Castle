@@ -86,7 +86,7 @@ fun HomeDashboardPanel(
                     )
                 } else {
                     Text(
-                        text = "No unfinished local games",
+                        text = "No unfinished games",
                         style = MaterialTheme.typography.titleMedium,
                         color = colors.fgPrimary,
                     )
@@ -149,10 +149,10 @@ fun HomeDashboardPanel(
 
         RecessedWell(modifier = Modifier.fillMaxWidth()) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Local Parlor Snapshot", style = MaterialTheme.typography.labelMedium, color = colors.fgSecondary)
+                Text("Your Snapshot", style = MaterialTheme.typography.labelMedium, color = colors.fgSecondary)
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text("Saved Games: ${state.stats.totalGames}", style = MaterialTheme.typography.bodyMedium, color = colors.fgPrimary)
-                    Text("Puzzle Elo: ${state.stats.puzzleRating.toInt()}", style = MaterialTheme.typography.bodyMedium, color = colors.fgPrimary)
+                    Text("Puzzle Rating: ${state.stats.puzzleRating.toInt()}", style = MaterialTheme.typography.bodyMedium, color = colors.fgPrimary)
                     Text("Streak: ${state.stats.currentStreak}d", style = MaterialTheme.typography.bodyMedium, color = colors.fgPrimary)
                 }
             }

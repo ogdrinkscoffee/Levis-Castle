@@ -228,15 +228,15 @@ impl ShellRoute {
     #[must_use]
     pub const fn shell_description(self) -> &'static str {
         match self {
-            Self::Home => "Local-first parlor dashboard backed by SQLite storage.",
-            Self::Play => "Play vs. Maia-3 (5m), Stockfish 19, original parlor bots, or Pass & Play.",
-            Self::Review => "Unlimited Stockfish 19 Game Review, evaluation bar, and 9-tier badges.",
-            Self::Puzzles => "Glicko-2 rated puzzles and calendar-day streak (verified CC0 packs only).",
-            Self::Openings => "SM-2 spaced-repetition opening repertoire drill (user PGN lines only).",
-            Self::Editor => "2D piece placement with strict chess-core FEN validation.",
-            Self::History => "Cursor-paginated local games, hostile-validated PGN import/export, and bundles.",
-            Self::Stats => "Live SQLite game outcomes, puzzle Glicko-2 rating, and streak snapshots.",
-            Self::Settings => "Appearance, motion, engine limits, Pack Manager, Legal, and local data wipe.",
+            Self::Home => "Pick up your latest game or start a new match.",
+            Self::Play => "Play against Maia-3, Stockfish 19, parlor bots, or Pass & Play.",
+            Self::Review => "Move-by-move accuracy and game analysis.",
+            Self::Puzzles => "Tactical puzzles and your daily streak.",
+            Self::Openings => "Practice your opening repertoire with spaced repetition.",
+            Self::Editor => "Set up custom positions to play or analyze.",
+            Self::History => "Browse saved games, import PGNs, and export matches.",
+            Self::Stats => "Your games, results, puzzle rating, and streaks.",
+            Self::Settings => "Appearance, motion, preferences, and about notices.",
         }
     }
 }

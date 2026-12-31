@@ -14,7 +14,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.leviscastle.data.core.CoreGameOutcome
 import com.leviscastle.data.core.CoreTimeControlKind
-import com.leviscastle.ui.LegalNotices
 import com.leviscastle.ui.components.ChessBoard2D
 import com.leviscastle.ui.components.MergedEnginePicker
 import com.leviscastle.ui.components.RaisedChromePanel
@@ -63,7 +62,7 @@ fun PlayBoardPane(
     val statusText = match.statusOverride ?: when (val o = match.outcome) {
         CoreGameOutcome.Ongoing -> if (match.turnWhite) "White to move" else "Black to move"
         is CoreGameOutcome.Checkmate -> if (o.winnerWhite) "Checkmate: White wins" else "Checkmate: Black wins"
-        is CoreGameOutcome.Draw -> "Draw (${o.reason})"
+        is CoreGameOutcome.Draw -> "Draw"
     }
 
     RaisedChromePanel(modifier = modifier.fillMaxWidth()) {
@@ -83,16 +82,6 @@ fun PlayBoardPane(
                     style = MaterialTheme.typography.labelMedium,
                     color = colors.accentPrimary,
                 )
-            }
-
-            if (match.mode == MatchMode.Engine) {
-                RecessedWell(modifier = Modifier.fillMaxWidth()) {
-                    Text(
-                        text = LegalNotices.EU_AI_ACT_DISCLOSURE,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = colors.fgSecondary,
-                    )
-                }
             }
 
             ChessBoard2D(
@@ -147,7 +136,7 @@ fun PlayBoardPane(
                     match.turnWhite != match.humanIsWhite
                 ) {
                     TactileButton(
-                        label = if (match.engineBusy) "Thinking..." else "Ask AI Move",
+                        label = if (match.engineBusy) "Preparing opponent..." else "Try again",
                         primary = true,
                         enabled = !match.engineBusy,
                         onClick = onTriggerEngineReply,

@@ -62,7 +62,7 @@ pub fn reject_text_markup_magic_bytes(bytes: &[u8]) -> Result<(), HostError> {
     {
         return Err(HostError::new(
             HostErrorCode::IntegrityCheckFailed,
-            "The downloaded file looks like a web or error page instead of a binary pack.",
+            "This file could not be loaded safely.",
             false,
             "text/markup magic bytes detected on binary pack",
         ));
@@ -80,7 +80,7 @@ pub fn verify_file_bytes_integrity(
     if bytes.len() as u64 != expected_bytes {
         return Err(HostError::new(
             HostErrorCode::IntegrityCheckFailed,
-            "Pack file size does not match the manifest.",
+            "This file could not be verified.",
             false,
             "byte length mismatch",
         ));
@@ -89,7 +89,7 @@ pub fn verify_file_bytes_integrity(
     if !constant_time_eq_ascii(actual.as_bytes(), expected_sha256.as_bytes()) {
         return Err(HostError::new(
             HostErrorCode::IntegrityCheckFailed,
-            "Pack SHA-256 checksum verification failed. File was not activated.",
+            "This file could not be verified.",
             false,
             "sha256 mismatch",
         ));

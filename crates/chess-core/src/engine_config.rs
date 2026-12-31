@@ -51,7 +51,7 @@ impl StrengthSelection {
             (EngineKind::Maia3, Self::Max) => Err(AppError::new(
                 ErrorCode::InvalidRatingParameter,
                 ErrorCategory::Validation,
-                "Max strength is only available when Human-like (Maia-3) is turned off.",
+                "Max strength is only available for Stockfish.",
                 false,
                 "Max selected with EngineKind::Maia3",
             )),
@@ -221,7 +221,7 @@ pub const PARLOR_BOTS: [BotDescriptor; 12] = [
         name: "Verona",
         elo: 2600,
         engine: EngineKind::Maia3,
-        style: "Strongest human-like Maia-3 parlor opponent.",
+        style: "Strongest human-style parlor opponent.",
         skill_hint: 0,
     },
     BotDescriptor {
@@ -229,7 +229,7 @@ pub const PARLOR_BOTS: [BotDescriptor; 12] = [
         name: "The Archivist",
         elo: STOCKFISH_ELO_MAX,
         engine: EngineKind::Stockfish19,
-        style: "Uncapped analytical Stockfish 19 opponent for deep testing.",
+        style: "Full-strength opponent for deep testing.",
         skill_hint: 20,
     },
 ];

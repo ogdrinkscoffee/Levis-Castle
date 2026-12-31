@@ -19,13 +19,13 @@ Distributing `GPL-3.0-or-later` / `AGPL-3.0-or-later` apps on Apple's iOS App St
 
 ## Decision
 
-1. Repository license is **`AGPL-3.0-or-later`**. Before public release, the full verbatim FSF license text MUST be fetched from `https://www.gnu.org/licenses/agpl-3.0.txt` into `/LICENSE` (never fabricated from memory).
+1. Repository license is **`AGPL-3.0-or-later`**. The full verbatim FSF license text is checked in at [`/LICENSE`](../../LICENSE) (fetched verbatim from `https://www.gnu.org/licenses/agpl-3.0.txt`).
 2. **`deny.toml`** allows `AGPL-3.0-or-later`, `GPL-3.0-or-later`, `MPL-2.0`, `MIT`, `Apache-2.0`, `BSD-2-Clause`, `BSD-3-Clause`, `ISC`, `OFL-1.1`, `CC0-1.0`, and `Unicode-3.0`. It explicitly **excludes / denies `GPL-3.0-only`**, `SSPL-1.0`, `BUSL-1.1`, `CC-BY-NC-*`, and `UNKNOWN`.
 3. **iOS distribution is deferred** pending separate legal review of AGPLv3 §6/§7 and App Store DRM compatibility.
-4. **Maia-3 weights (`maia3_5m.onnx`):** Do NOT bundle or auto-download until the upstream weight distribution license and official SHA-256 hash are verified and documented in `THIRD_PARTY_NOTICES.md`.
+4. **Maia-3 weights (`maia3-5m.fp16.onnx`):** Verified `AGPL-3.0` (`10,755,531` B, SHA-256 `ca22fc3031975932e693f9758149302efc177749165443ed52de828add8864fa`), documented in `THIRD_PARTY_NOTICES.md`, and pinned fail-closed in `assets/models/manifest.json` (`maia3_5m_fp16`).
 
 ## Consequences
 
-- **Positive:** Clear, strong copyleft alignment with Stockfish 19 and `shakmaty`; automated `cargo deny check` catches disallowed licenses before merge.
-- **Negative / Trade-offs:** No iOS build in v1.0. Verbatim `/LICENSE` text remains a manual pre-release item (`Blocked (Manual)`).
-- **Verification / Follow-up:** Run `cargo deny check licenses bans advisories sources` locally/CI once Rust toolchain and lockfile exist; fetch verbatim AGPLv3 text before tagging `v0.1.0`.
+- **Positive:** Clear, strong copyleft alignment with Stockfish 19, `shakmaty`, and Maia-3 (`AGPL-3.0`); verbatim `/LICENSE` checked in; automated `cargo deny check` catches disallowed licenses before merge.
+- **Negative / Trade-offs:** No iOS build in v1.0.
+- **Verification / Follow-up:** Run `cargo deny check licenses bans advisories sources` locally/CI once the Rust toolchain and lockfile run in CI (`Unverified` in sandbox).

@@ -126,9 +126,9 @@ pub fn render_state_panel<'a, M: Clone + 'a>(
             row_height_px,
         } => {
             let mode_note = if static_motion {
-                "Static placeholder (reduced motion active)"
+                "Preparing view..."
             } else {
-                "Loading layout-matched view"
+                "Loading..."
             };
             let mut col = column![
                 text(*label).size(14).color(pal.fg_primary),
@@ -156,9 +156,6 @@ pub fn render_state_panel<'a, M: Clone + 'a>(
                     text(error.user_message.clone())
                         .size(13)
                         .color(pal.fg_primary),
-                    text(format!("Code: {}  |  Ref: {}", error.code, error.trace_id))
-                        .size(12)
-                        .color(pal.fg_secondary),
                     row![
                         button(text("Retry").size(13))
                             .height(MIN_TOUCH_TARGET_PX)
@@ -179,53 +176,17 @@ pub fn render_state_panel<'a, M: Clone + 'a>(
             .style(recessed_well_style(pal))
             .into(),
         ),
-        WorkspaceUiState::OfflineLocalOnly => Some(
-            container(
-                row![
-                    text("Local-only mode").size(13).color(pal.status_info_fg),
-                    text("Games, settings, and reviews stay on this device. Zero cloud sync.")
-                        .size(12)
-                        .color(pal.fg_secondary),
-                    button(text("Hide").size(12))
-                        .style(tactile_button_style(pal, false))
-                        .on_press(on_dismiss),
-                ]
-                .spacing(10)
-                .align_y(Alignment::Center),
-            )
-            .width(Length::Fill)
-            .padding([8, 12])
-            .style(recessed_well_style(pal))
-            .into(),
-        ),
-        WorkspaceUiState::ModelLocked { reason } => Some(
-            container(
-                column![
-                    text("Maia-3 weights locked (fail-closed)")
-                        .size(14)
-                        .color(pal.status_warn_fg),
-                    text(*reason).size(12).color(pal.fg_secondary),
-                    button(text("Acknowledge").size(12))
-                        .height(MIN_TOUCH_TARGET_PX)
-                        .style(tactile_button_style(pal, false))
-                        .on_press(on_dismiss),
-                ]
-                .spacing(6),
-            )
-            .width(Length::Fill)
-            .padding(12)
-            .style(recessed_well_style(pal))
-            .into(),
-        ),
+        WorkspaceUiState::OfflineLocalOnly => None,
+        WorkspaceUiState::ModelLocked { .. } => None,
         WorkspaceUiState::QuarantineRecovery { summary } => Some(
             container(
                 column![
-                    text("Database quarantined for safety")
+                    text("Saved game data needs attention")
                         .size(15)
                         .color(pal.status_warn_fg),
                     text(*summary).size(12).color(pal.fg_primary),
                     row![
-                        button(text("Re-check backup").size(12))
+                        button(text("Restore backup").size(12))
                             .height(MIN_TOUCH_TARGET_PX)
                             .style(tactile_button_style(pal, true))
                             .on_press(on_retry),

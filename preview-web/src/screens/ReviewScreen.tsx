@@ -1,15 +1,19 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Chess } from 'chess.js';
+import { Chess, type PieceSymbol, type Square } from 'chess.js';
 import {
+  BookMarked,
   Camera,
   ChevronLeft,
   ChevronRight,
   ChevronsLeft,
   ChevronsRight,
   Cpu,
+  Download,
+  GitBranch,
   Play,
   RotateCw,
   Square as StopIcon,
+  Trash2,
   Upload,
 } from 'lucide-react';
 import { ChessBoard } from '../components/ChessBoard';
@@ -17,11 +21,20 @@ import { EvalBar } from '../components/EvalBar';
 import { exportPositionPng } from '../adapters/boardExport';
 import { parsePgnStrict } from '../core/chessEngine';
 import { MOVE_TIER_META, type MoveTier } from '../core/reviewAndTraining';
+import { explainPlayedMove } from '../core/tacticsAndExplain';
+import {
+  buildOpeningExplorerIndex,
+  exportPgnWithVariations,
+  queryOpeningExplorer,
+  tryPlayBranchMove,
+  type ActiveBranch,
+} from '../core/variationAndExplorer';
 import type {
   BoardPalette,
   CompletedGameRecord,
   GameReviewSummary,
   PlyReviewAnnotation,
+  ThemeMode,
 } from '../core/storage';
 import { sharedStockfish, type MultiPvLine } from '../engine/stockfishWorkerClient';
 
@@ -31,9 +44,16 @@ export interface ReviewScreenProps {
   initialCustomFen: string | null;
   reviewDepth: number;
   boardPalette?: BoardPalette;
+  appTheme?: ThemeMode;
   onSelectGame: (id: string) => void;
   onSaveReviewSummary: (gameId: string, summary: GameReviewSummary) => void;
   onPlayFromFen: (fen: string) => void;
+  onSaveToStudy?: (payload: {
+    title: string;
+    fen: string;
+    notes: string;
+    linkedGameId?: string;
+  }) => void;
   onNotify: (msg: string) => void;
 }
 
@@ -47,9 +67,11 @@ export function ReviewScreen({
   initialCustomFen,
   reviewDepth,
   boardPalette = 'walnut',
+  appTheme = 'dark',
   onSelectGame,
   onSaveReviewSummary,
   onPlayFromFen,
+  onSaveToStudy,
   onNotify,
 }: ReviewScreenProps) {
   const [pgnPaste, setPgnPaste] = useState('');
@@ -71,7 +93,11 @@ export function ReviewScreen({
     bestUci: string;
     lines: MultiPvLine[];
   } | null>(null);
+  const [branches, setBranches] = useState<ActiveBranch[]>([]);
+  const [activeBranchId, setActiveBranchId] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
+
+  const explorerIndex = useMemo(() => buildOpeningExplorerIndex(games), [games]);
 
   const activeTarget = useMemo(() => {
     if (customReviewTarget) return customReviewTarget;
@@ -89,6 +115,8 @@ export function ReviewScreen({
   useEffect(() => {
     if (activeTarget) {
       setSelectedPly(activeTarget.moves.length);
+      setBranches([]);
+      setActiveBranchId(null);
     }
   }, [activeTarget?.id]);
 
@@ -128,28 +156,119 @@ export function ReviewScreen({
     };
   }, []);
 
-  const currentFen = useMemo(() => {
+  const activeBranch = useMemo(
+    () => (activeBranchId ? branches.find((b) => b.id === activeBranchId) ?? null : null),
+    [branches, activeBranchId]
+  );
+
+  const mainlineFen = useMemo(() => {
     if (!activeTarget) return new Chess().fen();
     if (selectedPly <= 0) return activeTarget.initialFen;
     return activeTarget.moves[selectedPly - 1]?.afterFen ?? activeTarget.initialFen;
   }, [activeTarget, selectedPly]);
 
+  const currentFen = useMemo(() => {
+    if (activeBranch && activeBranch.moves.length > 0) {
+      return activeBranch.moves[activeBranch.moves.length - 1].afterFen;
+    }
+    return mainlineFen;
+  }, [activeBranch, mainlineFen]);
+
   const currentLastMove = useMemo(() => {
+    if (activeBranch && activeBranch.moves.length > 0) {
+      const bm = activeBranch.moves[activeBranch.moves.length - 1];
+      return { from: bm.from, to: bm.to };
+    }
     if (!activeTarget || selectedPly <= 0) return null;
     const mv = activeTarget.moves[selectedPly - 1];
     return mv ? { from: mv.from, to: mv.to } : null;
-  }, [activeTarget, selectedPly]);
+  }, [activeBranch, activeTarget, selectedPly]);
 
   const currentAnnotation: PlyReviewAnnotation | null = useMemo(() => {
-    if (!activeTarget?.review || selectedPly <= 0) return null;
+    if (activeBranch || !activeTarget?.review || selectedPly <= 0) return null;
     return activeTarget.review.plies[selectedPly - 1] ?? null;
-  }, [activeTarget, selectedPly]);
+  }, [activeBranch, activeTarget, selectedPly]);
+
+  const moveExplanation = useMemo(() => {
+    if (activeBranch && activeBranch.moves.length > 0) {
+      const last = activeBranch.moves[activeBranch.moves.length - 1];
+      const beforeFen =
+        activeBranch.moves.length === 1
+          ? activeBranch.baseFen
+          : activeBranch.moves[activeBranch.moves.length - 2].afterFen;
+      return {
+        san: last.san,
+        ...explainPlayedMove(beforeFen, last.uci, null),
+      };
+    }
+    if (!activeTarget || selectedPly <= 0) return null;
+    const mv = activeTarget.moves[selectedPly - 1];
+    if (!mv) return null;
+    const beforeFen =
+      selectedPly === 1
+        ? activeTarget.initialFen
+        : activeTarget.moves[selectedPly - 2]?.afterFen ?? activeTarget.initialFen;
+    return {
+      san: mv.san,
+      ...explainPlayedMove(beforeFen, `${mv.from}${mv.to}${mv.promotion ?? ''}`, currentAnnotation?.bestMoveUci),
+    };
+  }, [activeBranch, activeTarget, selectedPly, currentAnnotation?.bestMoveUci]);
+
+  const explorerPos = useMemo(
+    () => queryOpeningExplorer(explorerIndex, currentFen),
+    [explorerIndex, currentFen]
+  );
 
   const evalForBar = currentAnnotation
     ? { whiteCp: currentAnnotation.evalAfterWhiteCp, whiteMate: currentAnnotation.evalAfterWhiteMate }
     : quickEval
     ? { whiteCp: quickEval.whiteCp, whiteMate: quickEval.whiteMate }
     : { whiteCp: 0, whiteMate: null };
+
+  const handleBoardExploreMove = (from: Square, to: Square, promotion?: PieceSymbol) => {
+    // If stepping along the mainline without an active branch, just advance the cursor
+    if (!activeBranch && activeTarget && selectedPly < activeTarget.moves.length) {
+      const nextMain = activeTarget.moves[selectedPly];
+      const playedUci = `${from}${to}${promotion ?? ''}`;
+      const mainUci = `${nextMain.from}${nextMain.to}${nextMain.promotion ?? ''}`;
+      if (playedUci === mainUci) {
+        setSelectedPly(selectedPly + 1);
+        return;
+      }
+    }
+    const baseFen = activeBranch ? activeBranch.baseFen : mainlineFen;
+    const startPly = activeBranch ? activeBranch.startPly : selectedPly;
+    const res = tryPlayBranchMove(activeBranch, startPly, baseFen, from, to, promotion);
+    if (!res) return;
+    if (activeBranch) {
+      setBranches((prev) => prev.map((b) => (b.id === activeBranch.id ? res.nextBranch : b)));
+    } else {
+      setBranches((prev) => [...prev, res.nextBranch]);
+      setActiveBranchId(res.nextBranch.id);
+    }
+  };
+
+  const handleExportVariationPgn = () => {
+    if (!activeTarget) return;
+    const pgn = exportPgnWithVariations({
+      eventTitle: activeTarget.title,
+      initialFen: activeTarget.initialFen,
+      mainMoves: activeTarget.moves,
+      branches,
+      resultToken: '*',
+    });
+    const blob = new Blob([pgn], { type: 'application/x-chess-pgn' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'levis-castle-review.pgn';
+    a.rel = 'noopener';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    onNotify('PGN exported with variations');
+  };
 
   const handleLoadPgn = () => {
     setPgnError(null);
@@ -195,7 +314,8 @@ export function ReviewScreen({
       onNotify('Game review completed');
     } catch (err) {
       if (!controller.signal.aborted) {
-        setPgnError(err instanceof Error ? err.message : 'Stockfish review failed.');
+        console.error('[ReviewScreen] Review failed:', err);
+        setPgnError("Couldn't finish reviewing this game right now.");
       }
     } finally {
       setRunning(false);
@@ -231,6 +351,7 @@ export function ReviewScreen({
       fen: currentFen,
       orientation: flipped ? 'black' : 'white',
       theme: boardPalette,
+      appTheme,
       title: "Levi's Castle",
       subtitle: activeTarget ? `${activeTarget.title} (Ply ${selectedPly})` : 'Position Analysis',
       lastMoveUci: currentLastMove ? `${currentLastMove.from}${currentLastMove.to}` : null,
@@ -245,15 +366,19 @@ export function ReviewScreen({
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || !activeTarget) return;
       if (e.key === 'ArrowLeft') {
         e.preventDefault();
+        setActiveBranchId(null);
         setSelectedPly((p) => Math.max(0, p - 1));
       } else if (e.key === 'ArrowRight') {
         e.preventDefault();
+        setActiveBranchId(null);
         setSelectedPly((p) => Math.min(activeTarget.moves.length, p + 1));
       } else if (e.key === 'Home') {
         e.preventDefault();
+        setActiveBranchId(null);
         setSelectedPly(0);
       } else if (e.key === 'End') {
         e.preventDefault();
+        setActiveBranchId(null);
         setSelectedPly(activeTarget.moves.length);
       }
     };
@@ -269,7 +394,7 @@ export function ReviewScreen({
             Game Review and Analysis
           </h1>
           <p className="text-sm text-[var(--color-ivory-muted)]">
-            Move-by-move accuracy and analysis powered locally on your device.
+            Move-by-move accuracy and evaluation for your games.
           </p>
         </div>
 
@@ -315,7 +440,8 @@ export function ReviewScreen({
                 fen={currentFen}
                 orientation={flipped ? 'black' : 'white'}
                 theme={boardPalette}
-                interactive={false}
+                interactive={true}
+                onMove={(from, to, promo) => handleBoardExploreMove(from, to, promo)}
                 lastMoveUci={currentLastMove ? `${currentLastMove.from}${currentLastMove.to}` : null}
                 label="Game Review Board"
               />
@@ -328,7 +454,10 @@ export function ReviewScreen({
               <button
                 type="button"
                 aria-label="First move (Home)"
-                onClick={() => setSelectedPly(0)}
+                onClick={() => {
+                  setActiveBranchId(null);
+                  setSelectedPly(0);
+                }}
                 className="lr-press flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[var(--color-parlor-border)] bg-[var(--color-parlor-bg)] text-[var(--color-ivory)] hover:border-[var(--color-brass)]"
               >
                 <ChevronsLeft className="h-4 w-4" />
@@ -336,22 +465,26 @@ export function ReviewScreen({
               <button
                 type="button"
                 aria-label="Previous move (Left arrow)"
-                onClick={() => setSelectedPly((p) => Math.max(0, p - 1))}
+                onClick={() => {
+                  setActiveBranchId(null);
+                  setSelectedPly((p) => Math.max(0, p - 1));
+                }}
                 className="lr-press flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[var(--color-parlor-border)] bg-[var(--color-parlor-bg)] text-[var(--color-ivory)] hover:border-[var(--color-brass)]"
               >
                 <ChevronLeft className="h-4 w-4" />
               </button>
               <span className="min-w-[60px] whitespace-nowrap text-center text-xs font-semibold text-[var(--color-ivory)]">
-                {selectedPly} / {activeTarget ? activeTarget.moves.length : 0}
+                {activeBranch ? 'Sideline' : `${selectedPly} / ${activeTarget ? activeTarget.moves.length : 0}`}
               </span>
               <button
                 type="button"
                 aria-label="Next move (Right arrow)"
-                onClick={() =>
+                onClick={() => {
+                  setActiveBranchId(null);
                   setSelectedPly((p) =>
                     activeTarget ? Math.min(activeTarget.moves.length, p + 1) : 0
-                  )
-                }
+                  );
+                }}
                 className="lr-press flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[var(--color-parlor-border)] bg-[var(--color-parlor-bg)] text-[var(--color-ivory)] hover:border-[var(--color-brass)]"
               >
                 <ChevronRight className="h-4 w-4" />
@@ -359,9 +492,10 @@ export function ReviewScreen({
               <button
                 type="button"
                 aria-label="Last move (End)"
-                onClick={() =>
-                  setSelectedPly(activeTarget ? activeTarget.moves.length : 0)
-                }
+                onClick={() => {
+                  setActiveBranchId(null);
+                  setSelectedPly(activeTarget ? activeTarget.moves.length : 0);
+                }}
                 className="lr-press flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[var(--color-parlor-border)] bg-[var(--color-parlor-bg)] text-[var(--color-ivory)] hover:border-[var(--color-brass)]"
               >
                 <ChevronsRight className="h-4 w-4" />
@@ -387,6 +521,27 @@ export function ReviewScreen({
                 <Play className="h-3.5 w-3.5" />
                 Play from here
               </button>
+              {onSaveToStudy && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    onSaveToStudy({
+                      title: activeTarget
+                        ? `${activeTarget.title} ply ${selectedPly}`
+                        : 'Saved position',
+                      fen: currentFen,
+                      notes: moveExplanation?.summary ?? '',
+                      linkedGameId: customReviewTarget ? undefined : activeTarget?.id,
+                    })
+                  }
+                  className="lr-press inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-[var(--color-parlor-border-strong)] bg-[var(--color-parlor-surface)] px-2.5 text-xs font-medium text-[var(--color-ivory-muted)] hover:border-[var(--color-brass)] hover:text-[var(--color-ivory)]"
+                  title="Bookmark position to a study"
+                  aria-label="Save to study"
+                >
+                  <BookMarked className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">Bookmark</span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={handleExportPng}
@@ -399,6 +554,74 @@ export function ReviewScreen({
               </button>
             </div>
           </div>
+
+          {/* Sideline Variation Explorer bar */}
+          {(branches.length > 0 || activeTarget) && (
+            <div className="lr-bevel-card flex flex-wrap items-center justify-between gap-2 rounded-xl p-3 text-xs">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <GitBranch className="h-3.5 w-3.5 text-[var(--color-brass-text)]" />
+                {branches.length === 0 ? (
+                  <span className="text-[var(--color-ivory-muted)]">
+                    Move any piece on the board to try a sideline without changing the main game.
+                  </span>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => setActiveBranchId(null)}
+                      className={`lr-press rounded px-2 py-1 text-[11px] font-semibold ${
+                        !activeBranch
+                          ? 'bg-[var(--color-brass)] text-[var(--color-brass-ink)]'
+                          : 'border border-[var(--color-parlor-border)] text-[var(--color-ivory-muted)] hover:text-[var(--color-ivory)]'
+                      }`}
+                    >
+                      Main line
+                    </button>
+                    {branches.map((br) => {
+                      const active = br.id === activeBranch?.id;
+                      return (
+                        <div key={br.id} className="inline-flex items-center gap-0.5">
+                          <button
+                            type="button"
+                            onClick={() => setActiveBranchId(br.id)}
+                            className={`lr-press rounded-l px-2 py-1 font-mono-tabular text-[11px] font-semibold ${
+                              active
+                                ? 'bg-[var(--color-brass)] text-[var(--color-brass-ink)]'
+                                : 'border border-[var(--color-parlor-border)] text-[var(--color-ivory)] hover:border-[var(--color-brass)]'
+                            }`}
+                          >
+                            {br.label} ({br.moves.length})
+                          </button>
+                          <button
+                            type="button"
+                            aria-label={`Remove variation ${br.label}`}
+                            onClick={() => {
+                              setBranches((prev) => prev.filter((item) => item.id !== br.id));
+                              if (activeBranchId === br.id) setActiveBranchId(null);
+                            }}
+                            className="rounded-r border border-[var(--color-parlor-border)] px-1.5 py-1 text-[var(--color-ivory-subtle)] hover:text-[var(--color-crimson-accent)]"
+                          >
+                            <Trash2 className="h-3 w-3" />
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </>
+                )}
+              </div>
+
+              {activeTarget && (
+                <button
+                  type="button"
+                  onClick={handleExportVariationPgn}
+                  className="lr-press inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-[var(--color-parlor-border-strong)] bg-[var(--color-parlor-surface)] px-2.5 py-1.5 text-[11px] font-semibold text-[var(--color-ivory)] hover:border-[var(--color-brass)]"
+                >
+                  <Download className="h-3 w-3" />
+                  Export PGN
+                </button>
+              )}
+            </div>
+          )}
 
           {/* Interactive Evaluation Advantage Graph */}
           {activeTarget?.review && activeTarget.review.plies.length > 0 && (
@@ -482,7 +705,7 @@ export function ReviewScreen({
                 </h2>
                 {quickEval?.bestUci && (
                   <p className="font-mono-tabular text-xs text-[var(--color-ivory-subtle)]">
-                    Engine top move: {quickEval.bestUci}
+                    Suggested move: {quickEval.bestUci}
                   </p>
                 )}
               </div>
@@ -504,7 +727,7 @@ export function ReviewScreen({
                   className="lr-press inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-[var(--color-brass)] px-3.5 text-xs font-semibold text-[var(--color-brass-ink)] hover:bg-[var(--color-brass-hover)] disabled:opacity-40"
                 >
                   <Cpu className="h-4 w-4" />
-                  {activeTarget?.review ? 'Re-run review' : 'Run Stockfish review'}
+                  {activeTarget?.review ? 'Review again' : 'Review game'}
                 </button>
               )}
             </div>
@@ -570,9 +793,87 @@ export function ReviewScreen({
                 </div>
                 {currentAnnotation.bestMoveUci && (
                   <p className="font-mono-tabular text-[var(--color-ivory-subtle)]">
-                    Engine best move: <span className="text-[var(--color-brass-text)]">{currentAnnotation.bestMoveUci}</span>
+                    Best move: <span className="text-[var(--color-brass-text)]">{currentAnnotation.bestMoveUci}</span>
                   </p>
                 )}
+              </div>
+            )}
+            {moveExplanation && (
+              <div
+                className="flex flex-col gap-1.5 rounded-lg border border-[var(--color-parlor-border)] bg-[var(--color-parlor-bg)] p-3 text-xs"
+                data-testid="move-explanation-card"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-semibold text-[var(--color-ivory)]">
+                    Why {moveExplanation.san}?
+                  </span>
+                  {moveExplanation.labels.length > 0 && (
+                    <span className="text-[11px] font-medium text-[var(--color-brass-text)]">
+                      {moveExplanation.labels.slice(0, 3).join(' · ')}
+                    </span>
+                  )}
+                </div>
+                <p className="leading-relaxed text-[var(--color-ivory-muted)]">
+                  {moveExplanation.summary}
+                </p>
+              </div>
+            )}
+          </div>
+
+          {/* Personal Opening Explorer */}
+          <div className="lr-bevel-card flex flex-col gap-2.5 rounded-xl p-4" data-testid="opening-explorer-card">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-xs font-semibold text-[var(--color-ivory)]">
+                Your opening explorer
+              </h3>
+              <span className="font-mono-tabular text-[11px] text-[var(--color-ivory-subtle)]">
+                {explorerPos ? `${explorerPos.totalGames} ${explorerPos.totalGames === 1 ? 'game' : 'games'}` : '0 games'}
+              </span>
+            </div>
+
+            {!explorerPos || explorerPos.moves.length === 0 ? (
+              <p className="text-xs text-[var(--color-ivory-subtle)]">
+                No saved games reach this exact position yet.
+              </p>
+            ) : (
+              <div className="flex flex-col gap-1.5">
+                {explorerPos.moves.slice(0, 5).map((stat) => {
+                  const wPct = Math.round((stat.whiteWins / stat.games) * 100);
+                  const dPct = Math.round((stat.draws / stat.games) * 100);
+                  const bPct = Math.max(0, 100 - wPct - dPct);
+                  return (
+                    <button
+                      key={stat.uci}
+                      type="button"
+                      onClick={() =>
+                        handleBoardExploreMove(
+                          stat.uci.slice(0, 2) as Square,
+                          stat.uci.slice(2, 4) as Square,
+                          stat.uci[4] as PieceSymbol | undefined
+                        )
+                      }
+                      className="flex items-center gap-2 rounded-lg border border-[var(--color-parlor-border)] bg-[var(--color-parlor-bg)] px-2.5 py-2 text-left text-xs hover:border-[var(--color-brass)]"
+                    >
+                      <span className="font-mono-tabular w-12 font-semibold text-[var(--color-ivory)]">
+                        {stat.san}
+                      </span>
+                      <span className="font-mono-tabular w-10 text-[11px] text-[var(--color-ivory-subtle)]">
+                        {stat.games}g
+                      </span>
+                      <div
+                        className="flex h-2.5 flex-1 overflow-hidden rounded-sm border border-[var(--color-parlor-border)]"
+                        aria-label={`White ${wPct}%, Draw ${dPct}%, Black ${bPct}%`}
+                      >
+                        <div className="bg-[#EFE7D5]" style={{ width: `${wPct}%` }} />
+                        <div className="bg-[#7F766B]" style={{ width: `${dPct}%` }} />
+                        <div className="bg-[#2B2520]" style={{ width: `${bPct}%` }} />
+                      </div>
+                      <span className="font-mono-tabular w-9 text-right text-[11px] text-[var(--color-ivory-muted)]">
+                        {wPct}%
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
             )}
           </div>
@@ -595,7 +896,10 @@ export function ReviewScreen({
                     <button
                       key={`${i}-${mv.uci}`}
                       type="button"
-                      onClick={() => setSelectedPly(i + 1)}
+                      onClick={() => {
+                        setActiveBranchId(null);
+                        setSelectedPly(i + 1);
+                      }}
                       className={`flex min-h-[34px] w-full items-center justify-between rounded px-2.5 font-mono-tabular text-xs ${
                         active
                           ? 'bg-[var(--color-brass)] font-bold text-[var(--color-brass-ink)]'

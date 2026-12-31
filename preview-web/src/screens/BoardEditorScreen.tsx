@@ -4,7 +4,8 @@ import { BarChart3, CheckCircle2, Copy, Eraser, Play, RotateCcw, ShieldAlert } f
 import { ChessBoard } from '../components/ChessBoard';
 import { ChessPiece } from '../components/ChessPiece';
 import { parseFenStrict } from '../core/chessEngine';
-import type { BoardPalette } from '../core/storage';
+import type { BoardPalette, ThemeMode } from '../core/storage';
+import { getThemeTriad } from '../core/themeTriads';
 
 type BrushTool =
   | { kind: 'erase' }
@@ -72,6 +73,7 @@ const PIECE_TYPES: PieceSymbol[] = ['k', 'q', 'r', 'b', 'n', 'p'];
 
 export interface BoardEditorScreenProps {
   boardPalette?: BoardPalette;
+  appTheme?: ThemeMode;
   onPlayFromFen: (fen: string) => void;
   onAnalyzeFen: (fen: string) => void;
   onNotify: (msg: string) => void;
@@ -79,12 +81,14 @@ export interface BoardEditorScreenProps {
 
 export function BoardEditorScreen({
   boardPalette = 'walnut',
+  appTheme = 'dark',
   onPlayFromFen,
   onAnalyzeFen,
   onNotify,
 }: BoardEditorScreenProps) {
   const [fenText, setFenText] = useState(DEFAULT_POSITION);
   const [brush, setBrush] = useState<BrushTool>({ kind: 'piece', color: 'w', type: 'q' });
+  const wells = getThemeTriad(appTheme).editorWells;
 
   const parsedParts = useMemo(() => fenToGrid(fenText), [fenText]);
   const validation = useMemo(() => parseFenStrict(fenText), [fenText]);
@@ -115,7 +119,7 @@ export function BoardEditorScreen({
     <div className="flex flex-col gap-5" data-testid="board-editor-screen">
       <div>
         <h1 className="font-display text-2xl font-bold text-[var(--color-ivory)]">
-          Board Editor (FEN Setup)
+          Board Editor
         </h1>
         <p className="text-sm text-[var(--color-ivory-muted)]">
           Select a piece brush and click squares to customize the position. Legal positions can be played or analyzed immediately.
@@ -192,9 +196,14 @@ export function BoardEditorScreen({
           <div className="flex flex-col gap-2">
             <p className="text-xs font-semibold text-[var(--color-ivory)]">Piece brushes</p>
 
-            {/* White pieces well: subtle warm-toned contrasted well */}
-            <div className="flex flex-col gap-1.5 rounded-lg border border-white/10 bg-[#2b231d] p-2.5 shadow-inner">
-              <span className="text-[10px] font-semibold text-[#f5eee2]">White pieces</span>
+            {/* White pieces well: contrasted well tailored to active theme */}
+            <div
+              className="flex flex-col gap-1.5 rounded-lg border border-white/10 p-2.5 shadow-inner"
+              style={{ backgroundColor: wells.whiteWellBg }}
+            >
+              <span className="text-[10px] font-semibold" style={{ color: wells.whiteWellLabel }}>
+                White pieces
+              </span>
               <div className="grid grid-cols-6 gap-1.5">
                 {PIECE_TYPES.map((type) => {
                   const active = brush.kind === 'piece' && brush.color === 'w' && brush.type === type;
@@ -207,8 +216,9 @@ export function BoardEditorScreen({
                       className={`lr-press flex h-11 items-center justify-center rounded border p-1 transition-all ${
                         active
                           ? 'border-[var(--color-brass)] bg-[var(--color-brass-dim)] ring-2 ring-[var(--color-brass)]'
-                          : 'border-white/15 bg-[#3a3028] hover:border-[var(--color-brass)]'
+                          : 'border-white/15 hover:border-[var(--color-brass)]'
                       }`}
+                      style={active ? undefined : { backgroundColor: wells.whiteTileBg }}
                     >
                       <ChessPiece color="w" type={type} className="h-8 w-8" />
                     </button>
@@ -217,9 +227,14 @@ export function BoardEditorScreen({
               </div>
             </div>
 
-            {/* Black pieces well: subtle light-ivory contrasted well */}
-            <div className="flex flex-col gap-1.5 rounded-lg border border-black/15 bg-[#d6c9b5] p-2.5 shadow-inner">
-              <span className="text-[10px] font-semibold text-[#241e1a]">Black pieces</span>
+            {/* Black pieces well: light contrasted well tailored to active theme */}
+            <div
+              className="flex flex-col gap-1.5 rounded-lg border border-black/15 p-2.5 shadow-inner"
+              style={{ backgroundColor: wells.blackWellBg }}
+            >
+              <span className="text-[10px] font-semibold" style={{ color: wells.blackWellLabel }}>
+                Black pieces
+              </span>
               <div className="grid grid-cols-6 gap-1.5">
                 {PIECE_TYPES.map((type) => {
                   const active = brush.kind === 'piece' && brush.color === 'b' && brush.type === type;
@@ -229,11 +244,12 @@ export function BoardEditorScreen({
                       type="button"
                       aria-label={`Select Black ${type}`}
                       onClick={() => setBrush({ kind: 'piece', color: 'b', type })}
-                      className={`lr-press flex h-11 items-center justify-center rounded border p-1 transition-all ${
-                        active
-                          ? 'border-[#9a6b21] bg-[#e7dcc9] ring-2 ring-[#9a6b21]'
-                          : 'border-black/15 bg-[#dfd4c2] hover:border-[#9a6b21]'
-                      }`}
+                      className="lr-press flex h-11 items-center justify-center rounded border p-1 transition-all"
+                      style={{
+                        backgroundColor: wells.blackTileBg,
+                        borderColor: active ? wells.blackActiveBorder : 'rgba(0,0,0,0.16)',
+                        boxShadow: active ? `0 0 0 2px ${wells.blackActiveBorder}` : undefined,
+                      }}
                     >
                       <ChessPiece color="b" type={type} className="h-8 w-8" />
                     </button>

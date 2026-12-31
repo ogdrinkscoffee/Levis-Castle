@@ -1,6 +1,5 @@
 package com.leviscastle.ui.components
 
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -33,7 +32,6 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -201,9 +199,9 @@ fun ChessBoard2D(
 
                             val bgColor = when {
                                 isKingAlert -> colors.statusDangerFg.copy(alpha = 0.38f)
-                                isSelected -> colors.accentPrimary
+                                isSelected -> if (isLight) colors.boardSelectedLight else colors.boardSelectedDark
                                 isPremove -> colors.statusWarnFg.copy(alpha = 0.35f)
-                                isLast -> colors.accentHover
+                                isLast -> if (isLight) colors.boardLastLight else colors.boardLastDark
                                 isLight -> colors.boardLight
                                 else -> colors.boardDark
                             }
@@ -265,23 +263,23 @@ fun ChessBoard2D(
                                     .semantics { contentDescription = a11yText },
                                 contentAlignment = Alignment.Center,
                             ) {
+                                val legalDotColor = if (isLight) colors.boardLegalDotLight else colors.boardLegalDotDark
                                 if (isLegalDest && piece == null) {
                                     Box(
                                         modifier = Modifier
                                             .size(10.dp)
                                             .clip(CircleShape)
-                                            .background(colors.accentPrimary.copy(alpha = 0.72f)),
+                                            .background(legalDotColor),
                                     )
                                 } else if (isLegalDest && piece != null) {
                                     Box(
                                         modifier = Modifier
                                             .fillMaxSize(0.92f)
-                                            .border(2.dp, colors.accentPrimary, CircleShape),
+                                            .border(2.dp, legalDotColor, CircleShape),
                                     )
                                 }
 
-                                val resId = piece?.let(::pieceDrawableRes)
-                                if (resId != null) {
+                                if (piece != null) {
                                     val ghostModifier = if (dragOrigin == sq) {
                                         Modifier.offset {
                                             IntOffset(dragOffset.x.roundToInt(), dragOffset.y.roundToInt())
@@ -297,9 +295,9 @@ fun ChessBoard2D(
                                     } else {
                                         Modifier
                                     }
-                                    Image(
-                                        painter = painterResource(id = resId),
-                                        contentDescription = null,
+                                    CrescentChessPiece(
+                                        code = piece,
+                                        colors = colors,
                                         modifier = ghostModifier.then(tiltModifier).fillMaxSize(0.88f),
                                     )
                                 }
@@ -341,7 +339,6 @@ fun ChessBoard2D(
                             )
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 listOf("q" to "Q", "r" to "R", "b" to "B", "n" to "N").forEach { (code, upper) ->
-                                    val res = pieceDrawableRes("$promoPrefix$upper")
                                     Column(
                                         horizontalAlignment = Alignment.CenterHorizontally,
                                         modifier = Modifier
@@ -355,13 +352,12 @@ fun ChessBoard2D(
                                             )
                                             .padding(10.dp),
                                     ) {
-                                        if (res != null) {
-                                            Image(
-                                                painter = painterResource(id = res),
-                                                contentDescription = "Promote to $upper",
-                                                modifier = Modifier.size(40.dp),
-                                            )
-                                        }
+                                        CrescentChessPiece(
+                                            code = "$promoPrefix$upper",
+                                            colors = colors,
+                                            contentDescription = "Promote to $upper",
+                                            modifier = Modifier.size(40.dp),
+                                        )
                                         Text(upper, style = MaterialTheme.typography.labelMedium, color = colors.fgPrimary)
                                     }
                                 }
@@ -418,14 +414,12 @@ private fun CaptureTrayRow(codes: List<String>) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         codes.forEach { code ->
-            val res = pieceDrawableRes(code)
-            if (res != null) {
-                Image(
-                    painter = painterResource(id = res),
-                    contentDescription = pieceAccessibilityLabel(code),
-                    modifier = Modifier.size(20.dp),
-                )
-            }
+            CrescentChessPiece(
+                code = code,
+                colors = colors,
+                contentDescription = pieceAccessibilityLabel(code),
+                modifier = Modifier.size(20.dp),
+            )
         }
     }
 }

@@ -20,13 +20,11 @@ use shakmaty::{Board, Piece, Position, Role, Square};
 use crate::app_state::{Message, ParlorApp, PickerTab, PlayerSideChoice, TimePreset};
 use crate::board::{
     BoardViewState, compute_captured_trays, describe_board_square, legal_targets_from,
-    piece_svg_path, visual_cell_to_square,
+    themed_piece_svg_bytes, visual_cell_to_square,
 };
 use crate::chrome::{
     SteppedSliderModel, raised_panel_style, recessed_well_style, stepper_row, tactile_button_style,
 };
-use crate::layout::ShellRoute;
-use crate::legal_texts::EU_AI_ACT_DISCLOSURE;
 use crate::motion::{ChoreographyEffect, KingCueState};
 use crate::theme::{MIN_TOUCH_TARGET_PX, ParlorPalette, RADIUS_MD, RADIUS_SM};
 
@@ -131,15 +129,6 @@ pub fn view_engine_picker<'a>(app: &'a ParlorApp, pal: ParlorPalette) -> Element
     .spacing(8)
     .align_y(Alignment::Center);
 
-    let ai_notice = container(
-        text(EU_AI_ACT_DISCLOSURE)
-            .size(12)
-            .color(pal.fg_secondary),
-    )
-    .width(Length::Fill)
-    .padding([6, 10])
-    .style(recessed_well_style(pal));
-
     container(
         column![
             text("Match Setup").size(16).color(pal.fg_primary),
@@ -148,7 +137,6 @@ pub fn view_engine_picker<'a>(app: &'a ParlorApp, pal: ParlorPalette) -> Element
             side_bar,
             time_section,
             ctas,
-            ai_notice,
         ]
         .spacing(10),
     )
@@ -181,9 +169,9 @@ fn view_custom_elo_panel<'a>(app: &'a ParlorApp, pal: ParlorPalette) -> Element<
 
     let maia_toggle = button(
         text(if app.human_like_maia3 {
-            "Human-like (Maia-3): ON"
+            "Human-style (Maia-3): ON"
         } else {
-            "Human-like (Maia-3): OFF"
+            "Human-style (Maia-3): OFF"
         })
         .size(13),
     )
@@ -257,21 +245,12 @@ fn view_custom_elo_panel<'a>(app: &'a ParlorApp, pal: ParlorPalette) -> Element<
     ]
     .spacing(8);
 
-    // Clean Pack Manager link without `.onnx` upload clutter inside the picker (`ACT-066`).
     if app.human_like_maia3 && !app.engine.is_maia3_ready() {
         col = col.push(
             container(
-                row![
-                    text("Maia-3 weights are locked in Settings -> Pack Manager (no silent fallback).")
-                        .size(12)
-                        .color(pal.status_warn_fg),
-                    button(text("Open Pack Manager").size(12))
-                        .height(MIN_TOUCH_TARGET_PX)
-                        .style(tactile_button_style(pal, false))
-                        .on_press(Message::Navigate(ShellRoute::Settings)),
-                ]
-                .spacing(8)
-                .align_y(Alignment::Center),
+                text("Maia-3 is unavailable right now.")
+                    .size(12)
+                    .color(pal.status_warn_fg),
             )
             .width(Length::Fill)
             .padding(8)
@@ -352,11 +331,19 @@ pub fn view_board_2d<'a, M: Clone + 'a>(
             let base_color = if is_king_cue {
                 pal.status_danger_fg
             } else if is_selected {
-                pal.accent_primary
+                if is_light {
+                    pal.board_selected_light
+                } else {
+                    pal.board_selected_dark
+                }
             } else if is_premove {
                 pal.status_info_fg
             } else if is_last_move {
-                pal.accent_hover
+                if is_light {
+                    pal.board_last_light
+                } else {
+                    pal.board_last_dark
+                }
             } else if is_light {
                 pal.board_light
             } else {
@@ -371,10 +358,13 @@ pub fn view_board_2d<'a, M: Clone + 'a>(
                         && is_king_cue
                         && matches!(outcome, Some(GameOutcome::Checkmate { .. }));
                     let size_factor = if is_defeated_king { 0.80 } else { 0.88 };
-                    let svg_widget =
-                        svg(svg::Handle::from_path(piece_svg_path(piece.color, piece.role)))
-                            .width(Length::Fixed(sq_size * size_factor))
-                            .height(Length::Fixed(sq_size * size_factor));
+                    let svg_widget = svg(svg::Handle::from_memory(themed_piece_svg_bytes(
+                        piece.color,
+                        piece.role,
+                        pal.piece_palette,
+                    )))
+                    .width(Length::Fixed(sq_size * size_factor))
+                    .height(Length::Fixed(sq_size * size_factor));
                     container(svg_widget)
                         .width(Length::Fixed(sq_size))
                         .height(Length::Fixed(sq_size))
@@ -382,25 +372,32 @@ pub fn view_board_2d<'a, M: Clone + 'a>(
                         .align_y(Alignment::Center)
                         .into()
                 }
-                None if is_legal => container(
-                    container(text("").size(4))
-                        .width(Length::Fixed((sq_size * 0.26).max(8.0)))
-                        .height(Length::Fixed((sq_size * 0.26).max(8.0)))
-                        .style(move |_theme| container::Style {
-                            background: Some(Color::from_rgba(0.10, 0.08, 0.06, 0.45).into()),
-                            border: Border {
-                                color: pal.accent_primary,
-                                width: 1.5,
-                                radius: 999.0.into(),
-                            },
-                            ..container::Style::default()
-                        }),
-                )
-                .width(Length::Fixed(sq_size))
-                .height(Length::Fixed(sq_size))
-                .align_x(Alignment::Center)
-                .align_y(Alignment::Center)
-                .into(),
+                None if is_legal => {
+                    let dot_color = if is_light {
+                        pal.board_legal_dot_light
+                    } else {
+                        pal.board_legal_dot_dark
+                    };
+                    container(
+                        container(text("").size(4))
+                            .width(Length::Fixed((sq_size * 0.26).max(8.0)))
+                            .height(Length::Fixed((sq_size * 0.26).max(8.0)))
+                            .style(move |_theme| container::Style {
+                                background: Some(dot_color.into()),
+                                border: Border {
+                                    color: Color::TRANSPARENT,
+                                    width: 0.0,
+                                    radius: 999.0.into(),
+                                },
+                                ..container::Style::default()
+                            }),
+                    )
+                    .width(Length::Fixed(sq_size))
+                    .height(Length::Fixed(sq_size))
+                    .align_x(Alignment::Center)
+                    .align_y(Alignment::Center)
+                    .into()
+                }
                 None => container(text("").size(10))
                     .width(Length::Fixed(sq_size))
                     .height(Length::Fixed(sq_size))
@@ -487,9 +484,13 @@ pub fn view_board_2d<'a, M: Clone + 'a>(
         let choices = [Role::Queen, Role::Rook, Role::Bishop, Role::Knight];
         let mut promo_btns = row![].spacing(8).align_y(Alignment::Center);
         for role in choices {
-            let icon = svg(svg::Handle::from_path(piece_svg_path(promo.color, role)))
-                .width(Length::Fixed(34.0))
-                .height(Length::Fixed(34.0));
+            let icon = svg(svg::Handle::from_memory(themed_piece_svg_bytes(
+                promo.color,
+                role,
+                pal.piece_palette,
+            )))
+            .width(Length::Fixed(34.0))
+            .height(Length::Fixed(34.0));
             promo_btns = promo_btns.push(
                 button(icon)
                     .width(MIN_TOUCH_TARGET_PX)
@@ -566,9 +567,13 @@ fn render_capture_tray<'a, M: 'a>(
         .align_y(Alignment::Center);
     for p in pieces.iter().take(16) {
         r = r.push(
-            svg(svg::Handle::from_path(piece_svg_path(p.color, p.role)))
-                .width(Length::Fixed(18.0))
-                .height(Length::Fixed(18.0)),
+            svg(svg::Handle::from_memory(themed_piece_svg_bytes(
+                p.color,
+                p.role,
+                pal.piece_palette,
+            )))
+            .width(Length::Fixed(18.0))
+            .height(Length::Fixed(18.0)),
         );
     }
     container(r)
@@ -643,14 +648,14 @@ pub fn view_wipe_modal<'a>(app: &'a ParlorApp, pal: ParlorPalette) -> Element<'a
     .size(18)
     .text_size(12);
 
-    let confirm_btn = button(text("Erase All Local Data").size(13))
+    let confirm_btn = button(text("Reset game data").size(13))
         .height(MIN_TOUCH_TARGET_PX)
         .style(tactile_button_style(pal, phrase_ok))
         .on_press_maybe(phrase_ok.then_some(Message::ExecuteWipeAllData));
 
     let card = container(
         column![
-            text("Erase All Local Data")
+            text("Reset game data")
                 .size(18)
                 .color(pal.status_danger_fg),
             text(format!(
@@ -694,18 +699,18 @@ pub fn view_wipe_modal<'a>(app: &'a ParlorApp, pal: ParlorPalette) -> Element<'a
 pub fn view_quarantine_modal<'a>(pal: ParlorPalette) -> Element<'a, Message> {
     let card = container(
         column![
-            text("Corrupt database moved to quarantine")
+            text("Saved game data needs attention")
                 .size(17)
                 .color(pal.status_warn_fg),
-            text("Levi's Castle detected a damaged local database file and preserved it safely in quarantine. Restore a verified backup or initialize a fresh database.")
+            text("Levi's Castle set aside damaged saved data to keep it safe. Restore a backup or start fresh.")
                 .size(13)
                 .color(pal.fg_primary),
             row![
-                button(text("Restore Verified Backup").size(13))
+                button(text("Restore backup").size(13))
                     .height(MIN_TOUCH_TARGET_PX)
                     .style(tactile_button_style(pal, true))
                     .on_press(Message::QuarantineRestoreBackup),
-                button(text("Start Fresh Database").size(13))
+                button(text("Start fresh").size(13))
                     .height(MIN_TOUCH_TARGET_PX)
                     .style(tactile_button_style(pal, false))
                     .on_press(Message::QuarantineStartFresh),

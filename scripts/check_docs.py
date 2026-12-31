@@ -14,7 +14,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 
-SKIP_DIRS = {".git", "node_modules", "target", "dist", ".aistudio", ".gradle"}
+SKIP_DIRS = {".git", "node_modules", "target", "dist", ".aistudio", ".gradle", "_archive"}
 
 # Forbidden cross-project / non-goal leaks in active docs/configs.
 # Lines explicitly documenting N/A, "zero Firebase", "never", or "not applicable" are allowed
@@ -152,14 +152,14 @@ def check_json_and_manifest(errors: list[str]) -> dict:
             tokens_data = data
         if rel == "assets/models/manifest.json":
             for m in data.get("models", []):
-                if m.get("id") == "maia3_5m":
+                if m.get("id") in ("maia3_5m_fp16", "maia3_5m"):
                     if m.get("enabled") is True and not m.get("sha256"):
-                        errors.append("MANIFEST FAIL-OPEN: maia3_5m enabled without sha256")
+                        errors.append(f"MANIFEST FAIL-OPEN: {m.get('id')} enabled without sha256")
                     if m.get("sha256") is not None:
                         sha = str(m["sha256"])
                         if not re.fullmatch(r"[0-9a-f]{64}", sha):
                             errors.append(f"MANIFEST BAD SHA256 FORMAT: {sha!r}")
-                    if m.get("expectedBytes") != 22550022:
+                    if m.get("expectedBytes") != 10755531:
                         errors.append(
                             f"MANIFEST UNEXPECTED BYTES: {m.get('expectedBytes')}"
                         )

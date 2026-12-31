@@ -54,24 +54,24 @@ fun QuickActionSheetDialog(
     val colors = LocalParlorColors.current
 
     val actions = listOf(
-        QuickActionEntry("Go to Home", "Resume games and local dashboard") { onNavigate(AppRoute.Home) },
-        QuickActionEntry("Open Play Studio", "Merged Engine Picker and live 2D board") { onNavigate(AppRoute.Play) },
-        QuickActionEntry("Start Pass & Play", "Local two-player game on one screen") { onStartPassAndPlay() },
-        QuickActionEntry("Open Game Review", "9-tier accuracy & eval timeline") { onNavigate(AppRoute.Review) },
-        QuickActionEntry("Run Stockfish Review", "Analyze current match plies") { onRunReview() },
-        QuickActionEntry("Open Puzzles", "Glicko-2 tactics trainer") { onNavigate(AppRoute.Puzzles) },
-        QuickActionEntry("Open Openings", "SM-2 spaced repetition trainer") { onNavigate(AppRoute.Openings) },
-        QuickActionEntry("Open Board Editor", "Strict FEN placement validator") { onNavigate(AppRoute.Editor) },
-        QuickActionEntry("Open History", "Cursor-paginated local games") { onNavigate(AppRoute.History) },
+        QuickActionEntry("Go to Home", "Resume games and overview") { onNavigate(AppRoute.Home) },
+        QuickActionEntry("Open Play", "Choose an opponent and start playing") { onNavigate(AppRoute.Play) },
+        QuickActionEntry("Start Pass & Play", "Two-player game on one screen") { onStartPassAndPlay() },
+        QuickActionEntry("Open Game Review", "Move-by-move accuracy and evaluation") { onNavigate(AppRoute.Review) },
+        QuickActionEntry("Review game", "Analyze current match moves") { onRunReview() },
+        QuickActionEntry("Open Puzzles", "Practice tactics") { onNavigate(AppRoute.Puzzles) },
+        QuickActionEntry("Open Openings", "Spaced repetition repertoire") { onNavigate(AppRoute.Openings) },
+        QuickActionEntry("Open Board Editor", "Set up and check custom positions") { onNavigate(AppRoute.Editor) },
+        QuickActionEntry("Open History", "Browse saved games") { onNavigate(AppRoute.History) },
         QuickActionEntry("Open Stats", "Ratings, streaks, and outcomes") { onNavigate(AppRoute.Stats) },
-        QuickActionEntry("Open Settings & Pack Manager", "Engine resources, Maia-3, legal, wipe") { onNavigate(AppRoute.Settings) },
-        QuickActionEntry("Flip Board", "Swap White/Black orientation") { onToggleFlip() },
-        QuickActionEntry("Toggle Theme", "Switch Dark / Light parlor palette") { onToggleTheme() },
+        QuickActionEntry("Open Settings", "Appearance, sound, notices, and data") { onNavigate(AppRoute.Settings) },
+        QuickActionEntry("Flip Board", "Swap White and Black orientation") { onToggleFlip() },
+        QuickActionEntry("Cycle Parlor theme", "Active: ${state.themeMode.displayName}") { onToggleTheme() },
         QuickActionEntry("Toggle Zen Mode", "Hide distractions during play") { onToggleZen() },
-        QuickActionEntry("Toggle Low Battery Mode", "Disable animations immediately") { onToggleLowBattery() },
-        QuickActionEntry("Import PGN via SAF", "Validate and add PGN to History") { onImportPgn() },
-        QuickActionEntry("Export Backup Bundle", "Checksummed PGN + JSON archive") { onExportBundle() },
-        QuickActionEntry("Erase All Local Data", "Double-confirmed local wipe") { onOpenWipe() },
+        QuickActionEntry("Toggle Low Battery Mode", "Pause non-essential animations") { onToggleLowBattery() },
+        QuickActionEntry("Import PGN", "Add a PGN game to History") { onImportPgn() },
+        QuickActionEntry("Export games", "Save your game archive") { onExportBundle() },
+        QuickActionEntry("Reset game data", "Remove all saved games and settings") { onOpenWipe() },
     )
 
     val q = state.quickAction.query.trim().lowercase()
@@ -148,12 +148,12 @@ fun WipeConfirmationDialog(
         RaisedChromePanel(modifier = Modifier.fillMaxWidth()) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    text = "Erase All Local Data",
+                    text = "Reset game data",
                     style = MaterialTheme.typography.titleMedium,
                     color = colors.statusDangerFg,
                 )
                 Text(
-                    text = "This permanently removes all saved games, move reviews, puzzles, opening cards, verified packs, settings, and local models on this device.",
+                    text = "This permanently removes your saved games, reviews, puzzles, opening progress, and settings on this device.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = colors.fgPrimary,
                 )
@@ -166,7 +166,7 @@ fun WipeConfirmationDialog(
                         onCheckedChange = onAckChange,
                     )
                     Text(
-                        text = "I understand this local erase cannot be undone.",
+                        text = "I understand this cannot be undone.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = colors.fgPrimary,
                     )
@@ -191,7 +191,7 @@ fun WipeConfirmationDialog(
                 ) {
                     TactileButton(label = "Cancel", onClick = onDismiss)
                     TactileButton(
-                        label = "Erase Forever",
+                        label = "Reset game data",
                         primary = ready,
                         enabled = ready,
                         onClick = onConfirm,
@@ -216,12 +216,12 @@ fun QuarantineRecoveryDialog(
         RaisedChromePanel(modifier = Modifier.fillMaxWidth()) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    text = "Database Quarantined Safely",
+                    text = "Saved game data needs attention",
                     style = MaterialTheme.typography.titleMedium,
                     color = colors.statusWarnFg,
                 )
                 Text(
-                    text = state.quarantineSummary ?: "The previous database failed integrity checks and was moved to quarantine.",
+                    text = state.quarantineSummary ?: "Your previous saved game data could not be read safely.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = colors.fgPrimary,
                 )
@@ -278,7 +278,7 @@ fun LegalNoticesDialog(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text("Legal & Transparency", style = MaterialTheme.typography.titleMedium, color = colors.fgPrimary)
+                    Text("About & Notices", style = MaterialTheme.typography.titleMedium, color = colors.fgPrimary)
                     TactileButton(label = "Close", onClick = onDismiss)
                 }
                 Row(
@@ -307,15 +307,8 @@ fun LegalNoticesDialog(
                         color = colors.fgPrimary,
                     )
                 }
-                RecessedWell(modifier = Modifier.fillMaxWidth()) {
-                    Text(
-                        text = LegalNotices.EU_AI_ACT_DISCLOSURE,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = colors.fgSecondary,
-                    )
-                }
                 TactileButton(
-                    label = "Open Source Repository (AGPL-3.0-or-later)",
+                    label = "Source code (AGPL-3.0-or-later)",
                     primary = true,
                     onClick = onOpenSourceRepo,
                     modifier = Modifier.fillMaxWidth(),

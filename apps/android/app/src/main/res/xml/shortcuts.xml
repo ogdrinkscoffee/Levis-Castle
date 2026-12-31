@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutId="resume_game"
+        android:shortcutShortLabel="Resume game">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetClass="com.leviscastle.ui.MainActivity"
+            android:targetPackage="com.leviscastle">
+            <extra
+                android:name="com.leviscastle.EXTRA_QUICK_ROUTE"
+                android:value="play" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutId="daily_puzzle"
+        android:shortcutShortLabel="Puzzles">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetClass="com.leviscastle.ui.MainActivity"
+            android:targetPackage="com.leviscastle">
+            <extra
+                android:name="com.leviscastle.EXTRA_QUICK_ROUTE"
+                android:value="puzzles" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutId="otb_clock"
+        android:shortcutShortLabel="OTB Clock">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetClass="com.leviscastle.ui.MainActivity"
+            android:targetPackage="com.leviscastle">
+            <extra
+                android:name="com.leviscastle.EXTRA_QUICK_ROUTE"
+                android:value="clock" />
+        </intent>
+    </shortcut>
+</shortcuts>

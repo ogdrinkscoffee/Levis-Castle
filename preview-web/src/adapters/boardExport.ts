@@ -1,5 +1,6 @@
 import { Chess, type Color, type PieceSymbol } from 'chess.js';
 import type { BoardPalette } from '../core/storage';
+import { getThemeTriad, type ThemeMode } from '../core/themeTriads';
 
 export type { BoardPalette };
 
@@ -82,6 +83,7 @@ export async function exportPositionPng(params: {
   readonly fen: string;
   readonly orientation: 'white' | 'black';
   readonly theme: BoardPalette;
+  readonly appTheme?: ThemeMode;
   readonly title?: string;
   readonly subtitle?: string;
   readonly lastMoveUci?: string | null;
@@ -101,15 +103,16 @@ export async function exportPositionPng(params: {
   if (!ctx) return false;
 
   const colors = BOARD_THEMES.find((t) => t.id === params.theme) ?? BOARD_THEMES[0];
+  const triad = getThemeTriad(params.appTheme ?? 'dark');
 
-  ctx.fillStyle = '#171412';
+  ctx.fillStyle = triad.exportCanvas.bg;
   ctx.fillRect(0, 0, width, height);
 
-  ctx.fillStyle = '#F5EEE2';
+  ctx.fillStyle = triad.exportCanvas.title;
   ctx.font = '600 32px Georgia, serif';
   ctx.fillText(params.title ?? "Levi's Castle", ox, 54);
   if (params.subtitle) {
-    ctx.fillStyle = '#CFC2AE';
+    ctx.fillStyle = triad.exportCanvas.subtitle;
     ctx.font = '500 18px system-ui, sans-serif';
     ctx.fillText(params.subtitle, ox, 86);
   }
@@ -136,7 +139,7 @@ export async function exportPositionPng(params: {
       ctx.fillRect(x, y, sq, sq);
 
       if (sqName === lastFrom || sqName === lastTo) {
-        ctx.fillStyle = 'rgba(200, 155, 75, 0.36)';
+        ctx.fillStyle = triad.exportCanvas.lastMoveOverlay;
         ctx.fillRect(x, y, sq, sq);
       }
 
@@ -157,10 +160,10 @@ export async function exportPositionPng(params: {
         ctx.font = `${Math.round(sq * 0.72)}px "Segoe UI Symbol", "Apple Symbols", serif`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillStyle = piece.color === 'w' ? '#FAF6EE' : '#1E1916';
+        ctx.fillStyle = piece.color === 'w' ? triad.pieces.white.fill : triad.pieces.black.fill;
         if (piece.color === 'w') {
           ctx.lineWidth = 3;
-          ctx.strokeStyle = '#2B221B';
+          ctx.strokeStyle = triad.pieces.white.stroke;
           ctx.strokeText(glyph, x + sq / 2, y + sq / 2 + 4);
         }
         ctx.fillText(glyph, x + sq / 2, y + sq / 2 + 4);
@@ -170,13 +173,13 @@ export async function exportPositionPng(params: {
     }
   }
 
-  ctx.fillStyle = '#B8AA96';
+  ctx.fillStyle = triad.exportCanvas.meta;
   ctx.font = '400 14px ui-monospace, monospace';
   const shortFen = params.fen.length > 74 ? `${params.fen.slice(0, 71)}...` : params.fen;
   ctx.fillText(`FEN: ${shortFen}`, ox, oy + boardSize + 44);
-  ctx.fillStyle = '#C89B4B';
+  ctx.fillStyle = triad.exportCanvas.accent;
   ctx.font = '600 14px system-ui, sans-serif';
-  ctx.fillText("Levi's Castle local position export", ox, oy + boardSize + 72);
+  ctx.fillText("Levi's Castle", ox, oy + boardSize + 72);
 
   return new Promise<boolean>((resolve) => {
     canvas.toBlob((blob) => {
