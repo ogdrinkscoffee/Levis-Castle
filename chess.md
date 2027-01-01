@@ -14,9 +14,9 @@
 | **Source URL** | `https://github.com/ogdrinkscoffee/Levi-s-Castle` | Corresponding source & issue reporting |
 | **Contact Email** | `TBD before public release` | Populate monitored security/privacy address prior to public release |
 | **Target Platforms** | Web (`preview-web/`), Desktop (`apps/desktop/`), Android (`apps/android/`) | iOS deferred per `ADR-0002` |
-| **Board Geometry** | Strictly 2D | Zero 3D tilt, perspective transforms, or WebGL boards |
-| **Piece Set** | Crescent-finial Staunton (`assets/pieces/crescent-staunton/`) | Derived from `cburnett` (`GPL-2.0-or-later` / `CC-BY-SA-4.0`) |
-| **Theme System** | Parlor Dark, Parlor Light, Android AMOLED | `design-tokens.tokens.json` (`WCAG 2.2 AA`) |
+| **Board Geometry** | Strictly 2D board geometry | Zero 3D tilt, perspective transforms, or WebGL boards; shared 3D lighting/shading on piece glyphs |
+| **Piece Styles** | 6 SVG styles: `Classic`, `Royal`, `Chessnut`, `Kosal`, `Fantasy`, `Spatial` | Permissive/attribution external sets in `preview-web/public/pieces/` (`Chessnut`/Apache-2.0, `Kosal`/CC BY 4.0, `Fantasy`/`Spatial`/MIT); all share crescent-finial Kings, 4-color theme mapping & shared 3D lighting rig |
+| **Theme System** | Parlor Dark, Parlor Light, Android AMOLED + custom theme editor | `design-tokens.tokens.json` (`WCAG 2.2 AA`) |
 | **Engine Lineup** | Stockfish 19 + Maia-3 (`maia3-5m.fp16.onnx`) | Isolated Workers / JNI / subprocess |
 | **Persistence Mode** | Offline-first local storage (`zero` accounts, `zero` cloud) | Browser `localStorage`/`IndexedDB`, SQLite (`rusqlite`), Android Room |
 | **Monetization** | Free & ad-free | Zero telemetry, paywalls, or upsells |
@@ -34,7 +34,7 @@
    - **NEVER** let a text-only LLM hand-author chess piece Bezier `<path>` curves from memory.
    - **NEVER** put developer jargon, engine protocol identifiers, or internal diagnostics on primary user screens.
    - **NEVER** silently swallow I/O, parse, validation, engine, or storage failures.
-   - **NEVER** introduce unrequested cloud lock-in, ads, telemetry, or 3D board transforms outside `[CONFIGURE PER APP]`.
+   - **NEVER** introduce unrequested cloud lock-in, ads, telemetry, accounts, or board geometry modes outside `[CONFIGURE PER APP]`.
 
 ---
 
@@ -42,11 +42,12 @@
 
 | Rule | Requirement | Verification |
 | :--- | :--- | :--- |
-| **2.1 Verified vector source** | Source a proven, license-verified 2D vector set (e.g., `cburnett`, `merida`, or user-supplied master SVGs) with documented license attribution and consistent stroke/fill ratios. | License manifest + manual visual inspection of all 12 glyphs (`wP..wK`, `bP..bK`). |
+| **2.1 Verified vector source(s)** | Source one or more proven, license-verified 2D vector sets (e.g., `chessnut`, `kosal`, `fantasy`, `spatial`, or user-supplied master SVGs) with SPDX licenses compatible with the app's outbound license `[CONFIGURE PER APP]`. Document full author/copyright/source attribution in `THIRD_PARTY_NOTICES`. | License manifest + manual visual inspection of all 12 glyphs (`wP..wK`, `bP..bK`) per style. |
 | **2.2 No blind Bezier drafting** | **NEVER** generate or redraw full chess piece SVG `<path>` curves with a text-only LLM. If outbound fetches are blocked, **fail closed** and request uploaded master assets. | Review diff: zero LLM-invented piece silhouette paths. |
-| **2.3 Finial-only customization** | When customizing a crown/finial (e.g., crescent moon vs. cross on Kings), modify **only** the crown tip on a verified silhouette — preserve base proportions, stroke weights, and optical centering. | Overlay check against source silhouette + side-by-side Dark/Light render. |
-| **2.4 One canonical piece set** | One shared asset set drives: live board, move previews, drag ghost, promotion picker, capture trays, and Board Editor brush. | Code search confirms zero duplicate inline piece SVGs across screens. |
-| **2.5 Crisp scale & hierarchy** | Maintain unmistakable silhouette separation (`P < R < N < B < Q < K`) down to `24×24px` (capture trays) and crisp vector scaling at `2×–4×` DPR. | Screenshot review at `390×844` and `1440×900`. |
+| **2.3 Finial & motif customization** | `[CONFIGURE PER APP]` When customizing specific motifs (e.g., crescent-finial Kings or diagonal Bishop mitres replacing cross motifs), modify **only** the targeted finial/motif on a verified silhouette — preserve base proportions, stroke weights, `fill-rule` semantics, and optical centering. | Overlay check against source silhouette + side-by-side Dark/Light render. |
+| **2.4 One shared piece-style registry** | Apps may ship 1 or `N` selectable piece styles, but **one** shared registry/renderer drives live board, move previews, drag ghost, promotion picker, capture trays, Board Editor brush, and Settings previews. Persist style selection safely with fallback to the default style. | Code search confirms zero duplicate inline piece SVGs across screens; unit test validates registry IDs & fallback sanitizer. |
+| **2.5 Crisp scale & hierarchy** | Maintain unmistakable silhouette separation (`P < R < N < B < Q < K`) down to `24×24px` (capture trays) and crisp vector scaling at `2×–4×` DPR, with zero clipping inside each style's `viewBox`. | Screenshot review at `390×844` and `1440×900` across all styles. |
+| **2.6 Dynamic theme mapping & shared lighting rig** | Replace hardcoded piece colors with semantic palette roles (`fill`, `stroke`, `highlight`) so every style adapts automatically to Dark, Light, and custom themes without vanishing into matching squares. When glyph shading/3D depth is enabled `[CONFIGURE PER APP]`, route every style through **one** shared lighting rig (unique per-instance `<defs>` IDs, directional gradients, contact shadow ellipse, crisp outlines layered above shading overlays). | Verify zero raw `#hex` colors in normalized style data + inspect Light & Dark piece contrast on both square colors. |
 
 ---
 
@@ -59,7 +60,7 @@
 - **High-contrast piece pads (Editor & Trays):** Place **both White and Black pieces** inside contrasting mini-pads/tiles in the Board Editor brush and capture trays so dark pieces never disappear into dark surfaces and light pieces never wash out on light surfaces.
 
 ### 3.2 Structural Screen Rules
-- **Chessboard-first Home hierarchy:** Lead above the fold with a live/resumable 2D board or the primary match launcher. **Never** greet a new player with a wall of empty `0 / 1500 / 0 / 0` stat cards.
+- **Board-first Home hierarchy:** Lead above the fold with a live/resumable board (`[CONFIGURE PER APP: 2D default or optional 3D]`) or the primary match launcher. **Never** greet a new player with a wall of empty `0 / 1500 / 0 / 0` stat cards.
 - **Integrated Game Review chrome:**
   - Slim Eval Bar (`10–14px` wide) pinned **flush** against the board edge with an anchored score pill (`+0.4`, `M3`, `=` — `tabular-nums`).
   - Cohesive single-row transport bar directly beneath the board: `|<` · `<` · `>` · `>|` · `Flip` · `Play from here`.
@@ -120,9 +121,8 @@ Internal diagnostics, engine builds, hashes, and protocol logs live **strictly**
 - **Dual-regime calibration:**
   - *Human-style neural policy engine:* sliding move-history tensor, strict legal-move logit mask, documented sampling temperature (e.g., `0.7–1.2`, default `1.0`), Elo strictly clamped to trained range.
   - *Classical UCI engine:* below `UCI_Elo` floor, blend `Skill Level` + bounded depth/temperature deterministically; within supported range, use `UCI_LimitStrength=true` + `UCI_Elo`; `Max` disables strength limiting.
-- **Transparent 9-tier move classification** (logistic win-probability curve on `MultiPV=2` evaluations, calibrated identically across platforms):
-  `Book` · `Brilliant` · `Great` · `Best` · `Excellent` · `Good` · `Inaccuracy` · `Mistake` · `Blunder`.
-  *(Exact win-probability loss thresholds MUST live in one shared pure-core module with unit tests.)*
+- **Transparent move classification (`[CONFIGURE PER APP: tier count & formula]`):** Prefer a calibrated, win-probability-based tier set (e.g., 9-tier curve on `MultiPV=2`: `Book` · `Brilliant` · `Great` · `Best` · `Excellent` · `Good` · `Inaccuracy` · `Mistake` · `Blunder`).
+  *(Exact thresholds MUST live in one shared pure-core module with unit tests.)*
 - **AI opponent disclosure:** Display a concise, plain-English disclosure in the opponent picker and active match header stating that the opponent is an automated chess engine (supporting transparency obligations such as EU AI Act Art. 50; keep full legal citation under **`Settings → Legal`**).
 
 ---
@@ -151,11 +151,11 @@ Internal diagnostics, engine builds, hashes, and protocol logs live **strictly**
 
 | Platform | Execution Strategy | Mandatory Safety & Teardown Rules |
 | :--- | :--- | :--- |
-| **Web / Browser / Preview** | Isolated Web Worker running single-threaded lite WASM (avoids mandatory `COOP`/`COEP` headers that break iframes & embeds). | Serialized command queue; cancelable `stop` + explicit timeout per search; `worker.terminate()` on dispose; persistent workspace in `IndexedDB` (never raw `localStorage` for full game histories). |
+| **Web / Browser / Preview** | Isolated Web Worker running single-threaded lite WASM (avoids mandatory `COOP`/`COEP` headers that break iframes & embeds). | Serialized command queue; cancelable `stop` + explicit timeout per search; `worker.terminate()` on dispose; persistent workspace in `IndexedDB` (or backend API `[CONFIGURE PER APP]`; never raw `localStorage` for full game histories). |
 | **Desktop Native** | Isolated child process speaking UCI over pipes. | `shell: false` argument arrays; minimal stripped environment; **`stderr` redirected to `Stdio::null()`** (prevents unread-pipe deadlocks!); bounded stdout line/byte caps; explicit timeouts; idle unload timer; deterministic `Drop` / kill-and-wait teardown. |
-| **Mobile / Android (API 36+)** | Prefer **in-process JNI worker thread** with uncompressed, page-aligned `.so` libraries over `ProcessBuilder`/`execve` (avoids SELinux `W^X` denials). | **16 KB `.so` ELF alignment** (`NDK r28+`, `useLegacyPackaging = false`, verify via `zipalign -c -P 16 -v 4`, `readelf -l`, `getconf PAGE_SIZE = 16384`); remove hard `exit()` calls in native C++ code; **reset global/TT state between games**; cancelable worker loop. |
+| **Mobile (Android / iOS)** | Android (API 36+): prefer **in-process JNI worker thread** with uncompressed, page-aligned `.so` libraries over `ProcessBuilder`/`execve` (avoids SELinux `W^X` denials). iOS `[CONFIGURE PER APP]`: verify license compatibility and static/framework linking constraints. | **Android 16 KB `.so` ELF alignment** (`NDK r28+`, `useLegacyPackaging = false`, verify via `zipalign -c -P 16 -v 4`, `readelf -l`, `getconf PAGE_SIZE = 16384`); remove hard `exit()` calls in native C++ code; **reset global/TT state between games**; cancelable worker loop. |
 
-**Mobile Platform Hygiene:** Set `allowBackup="false"` + explicit `data_extraction_rules.xml`; use Storage Access Framework (SAF) instead of broad storage permissions; gate `INTERNET` permission strictly on whether optional in-app downloads exist (zero silent network permission in offline-only builds).
+**Mobile Platform Hygiene:** Set `allowBackup="false"` + explicit `data_extraction_rules.xml` on Android when local-only; use Storage Access Framework (SAF) / system document pickers instead of broad storage permissions; gate network permissions strictly on whether online play, sync, or optional downloads are enabled `[CONFIGURE PER APP]`.
 
 ### 7.2 Hostile-Input Validation & Pack Integrity
 - **PGN / FEN / text inputs:** Strict UTF-8 validation; reject NUL (`\0`) bytes; hard caps on file bytes, move count per game, and nested RAV depth (e.g., max depth `16`); bounded header/comment lengths.
@@ -178,7 +178,7 @@ Internal diagnostics, engine builds, hashes, and protocol logs live **strictly**
 - [ ] Checksummed portable export/import bundle (`games.pgn` + `data.json` + SHA-256 `manifest.json`).
 - [ ] Redacted diagnostic export (strip paths, tokens, personal info).
 - [ ] Double-confirmed destructive reset (typed confirmation phrase, e.g., `"ERASE ALL LOCAL DATA"`).
-- [ ] Clean unimplemented `SyncRepository` port seam when offline-first (zero accidental backend lock-in).
+- [ ] Clean `SyncRepository` port seam `[CONFIGURE PER APP: local-only adapter vs. cloud/multiplayer sync]` so persistence stays decoupled from UI and domain code.
 
 ---
 
@@ -194,11 +194,11 @@ Internal diagnostics, engine builds, hashes, and protocol logs live **strictly**
 
 | Component Category | Required Check |
 | :--- | :--- |
-| **App License** | Confirm outbound license matches `/LICENSE` (`AGPL-3.0-or-later`) and allows intended distribution. |
+| **App License** | Confirm outbound license matches `[CONFIGURE PER APP]` `/LICENSE` (e.g., `AGPL-3.0-or-later`, `MIT`, `Apache-2.0`, or proprietary) and allows intended distribution. |
 | **Chess Rules Library** | Verify copyleft vs. permissive terms (e.g., `GPL-3.0-or-later` / `AGPL-3.0-or-later` vs. `MIT`/`BSD`/`Apache-2.0`). |
 | **Chess Engine(s)** | Decide **process isolation (UCI subprocess)** vs. **linking (JNI/WASM/static)**; confirm corresponding source delivery obligation for GPL/AGPL engines. |
-| **Model Weights** | Verify **weight license** separately from inference-code license (research-only weights cannot ship commercially or redistribute without permission). |
-| **Piece SVGs & Icons** | Record exact asset pack name, author, version, and SPDX license in `THIRD_PARTY_NOTICES`. |
+| **Model Weights** | Verify **weight license** separately from inference-code license (research-only or NC weights cannot ship commercially or redistribute without permission). |
+| **Piece SVGs & Icons (Multi-Style)** | Record **every** bundled piece style's name, author, version, upstream URL, adaptations made (e.g., finial/motif swaps, theme normalization), and compatible SPDX license in `THIRD_PARTY_NOTICES` and in-app notices. |
 | **Fonts** | Bundle only verified genuine font binaries with OFL/permissive licenses (zero fake/renamed files). |
 | **Puzzle & Opening Datasets** | Confirm `CC0` / public domain / explicit license grant and attribute source. |
 | **App-Store DRM Compatibility** | Check copyleft anti-tivoization/DRM clauses (e.g., `AGPL-3.0` §6/§7 vs. iOS App Store distribution) **before** committing to mobile store targets. |
@@ -244,6 +244,7 @@ Internal diagnostics, engine builds, hashes, and protocol logs live **strictly**
   4. Game Review
   5. Settings / Legal / Pack Manager
   — in **both Dark and Light themes**!
+- [ ] **Piece-style parity gate:** Verify **every** registered piece style renders all 12 glyphs (`wP..wK`, `bP..bK`) with intact silhouettes, zero clipped `viewBox` edges, consistent motif/finial rules, and clear visibility on both light and dark squares across Dark and Light themes.
 - [ ] **Visual pass criteria:** Zero console errors, zero wrapped header rows, clearly visible Black **and** White pieces in Board Editor brush & capture trays, flush Eval Bar pinned to board edge, unobstructed focus rings, crisp `tabular-nums`, `CLS = 0.00`.
 - [ ] **Native release gates (mark `Unverified` until executed on target hardware):** Release compile/signing, Android 16 KB `.so` checks (`zipalign -c -P 16 -v 4`, `readelf -l`, `apksigner verify`, `adb shell getconf PAGE_SIZE = 16384`), and 60/120 Hz frame-time profiling (`P95 <= 16.67ms` / `<= 8.33ms`).
 
@@ -259,7 +260,8 @@ Internal diagnostics, engine builds, hashes, and protocol logs live **strictly**
 | :--- | :--- |
 | **App & Repository** | **Levi's Castle** (`https://github.com/ogdrinkscoffee/Levi-s-Castle`) — free, open-source, ad-free, local-first chess parlor |
 | **License & Store Scope** | `AGPL-3.0-or-later` (iOS App Store deferred per `ADR-0002`); visible `Source` link & EU AI Act Art. 50 disclosure |
-| **Visual System** | **Parlor Dark & Parlor Light** W3C `2025.10` tokens (`design-tokens.tokens.json`, `WCAG 2.2 AA`); **strictly 2D board** (zero 3D toggle/tilt/WebGL); **crescent-finial Kings** on both White & Black (zero cross finials) |
+| **Visual System** | **Parlor Dark & Parlor Light** W3C `2025.10` tokens (`design-tokens.tokens.json`, `WCAG 2.2 AA`) + live Theme Editor; **strictly 2D board geometry** (zero 3D board tilt/WebGL); **crescent-finial Kings & diagonal Bishop mitres** on both White & Black (zero cross finials/motifs) |
+| **Piece Styles (Web)** | **6 styles** in one shared registry (`preview-web/src/components/ChessPiece.tsx` + `externalPieceSets.ts`): **`Classic`** (built-in Staunton/cburnett-derived), **`Royal`** (built-in parlor profile), **`Chessnut`** (Alexis Luengas, `Apache-2.0`, `2b8eaf1`), **`Kosal`** (Kosal Sen / Philatype, `CC BY 4.0`, `fea676a`), **`Fantasy`**, and **`Spatial`** (Maurizio Monge, `MIT`). Unmodified upstream SVGs + original license files live in `preview-web/public/pieces/<set>/`. All styles share semantic 4-color theme mapping, `useId()`-scoped `<defs>`, and the unified 3D lighting rig. |
 | **Shared Core** | Pure Rust `crates/chess-core` using `shakmaty = "0.31.0"` (`GPL-3.0-or-later`), bridged to Android Kotlin via `uniffi = "0.33.0"` (`MPL-2.0`) |
 | **Engines** | **Maia-3 (`5m fp16`, `10,755,531 B`, `600–2600` Elo, `AGPL-3.0`):** `onnxruntime-web` (`preview-web/` bundled), `ort = "=2.0.0-rc.15"` (Desktop), `onnxruntime-android:1.31.1` (Android) · **Stockfish 19 (`250–3190 + Max`):** Web Worker (`stockfish@19.0.2`), Desktop UCI subprocess, Android JNI (`libstockfish19.so`, 16 KB aligned) |
 | **Target Platforms** | **Web App:** `preview-web/` (Vite + React + TS + Stockfish 19 Lite + Maia-3 fp16) · **PC Desktop:** Rust + `iced 0.14.0` (`MIT`) · **Android (API 36):** Kotlin `2.5.0` + Jetpack Compose (`BOM 2026.12.00`) + Material 3 `1.5.0` |
@@ -277,7 +279,7 @@ Internal diagnostics, engine builds, hashes, and protocol logs live **strictly**
 | `P0-04` | 12 original Bot Roster personalities (8 Maia-3 + 4 SF19 specialists, opening bias & temperature tuning) |
 | `P0-05` | Local Pass & Play (2P clock presets + Custom, opponent-material flag-draw rule, single queued premove) |
 | `P0-06` | Color Picker (`White \| Black \| Random`) & atomic Resume Active Game card on Home |
-| `P0-07` | Strictly 2D Board Controls & Choreography (`WCAG 2.5.7` tap alternatives, steppers, Zen, `Normal \| Fast \| Instant`) |
+| `P0-07` | Strictly 2D Board Controls, 7 Shaded Piece Styles & Choreography (`WCAG 2.5.7` tap alternatives, steppers, Zen, `Normal \| Fast \| Instant`) |
 | `P0-08` | Unlimited Stockfish 19 Game Review (9-tier logistic win-prob curve, `MultiPV=2`, flush Eval Bar) |
 | `P0-09` | PGN Import & Export (headers, comments, NAGs, RAV depth `<= 16`, `<= 5 MB`, `<= 1000` moves, strict UTF-8) |
 | `P0-10` | Rated Puzzles & Daily Streak (pure Rust Glicko-2 `1500 / RD=350 / 0.06`, local-day streak, CC0 pack or honest empty state) |

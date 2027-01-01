@@ -49,6 +49,17 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 - **Crescent-Finial Staunton Pieces (`assets/pieces/crescent-staunton/`, `preview-web/src/components/ChessPiece.tsx`, `apps/android/app/src/main/res/drawable/ic_piece_*.xml`):**
   - Derived from the **cburnett** SVG chess piece set (`lichess-org/lila`, `https://github.com/lichess-org/lila`) with custom crescent-moon King finials.
   - Upstream License: `GPL-2.0-or-later` / `CC-BY-SA-4.0` (copyright Colin M.L. Burnett & Lichess contributors).
+- **Commercial-Safe Permissive & Attribution Piece Sets (`preview-web/public/pieces/`, normalized in `preview-web/src/components/externalPieceSets.ts`):**
+  > *Note:* This repository configures Vite's `publicDir` as `preview-web/public`, so the active `public/pieces/` static assets live at `preview-web/public/pieces/` (served at `/pieces/<set>/`).
+
+  | Piece Set | Path | Author & Source | License |
+  | :--- | :--- | :--- | :--- |
+  | Chessnut | `preview-web/public/pieces/chessnut/` (`public/pieces/chessnut/` in build output) | Alexis Luengas (`https://github.com/LexLuengas/chessnut-pieces`, commit `2b8eaf1`) | Apache 2.0 (`preview-web/public/pieces/chessnut/LICENSE.txt`) |
+  | Kosal | `preview-web/public/pieces/kosal/` (`public/pieces/kosal/` in build output) | Kosal Sen / Philatype (`https://github.com/philatype/kosal`, commit `fea676a`) | CC BY 4.0 (`https://creativecommons.org/licenses/by/4.0/`, full text in `preview-web/public/pieces/kosal/LICENSE.txt`) |
+  | Fantasy | `preview-web/public/pieces/fantasy/` (`public/pieces/fantasy/` in build output) | Maurizio Monge (`https://github.com/maurimo/chess-art`, via `lichess-org/lila`) | MIT (`preview-web/public/pieces/fantasy/LICENSE`) |
+  | Spatial | `preview-web/public/pieces/spatial/` (`public/pieces/spatial/` in build output) | Maurizio Monge (`https://github.com/maurimo/chess-art`, via `lichess-org/lila`) | MIT (`preview-web/public/pieces/spatial/LICENSE`) |
+
+  *Upstream SVGs inside `preview-web/public/pieces/<set>/` are preserved unmodified with their original license files. For live rendering in `preview-web/src/components/externalPieceSets.ts`, hardcoded colors are normalized to semantic 4-color theme roles, King cross/spike finials are adapted to symmetrical crescent finials, Bishop cross motifs (Chessnut, Fantasy, Spatial) are adapted to diagonal mitre slashes, and shared 3D lighting/contact-shadow overlays are applied.*
 - **Offline Typography Specification (`DESIGN.md`):** `Fraunces`, `Inter`, and `JetBrains Mono` (`OFL-1.1`) — system font fallbacks remain active until licensed `.ttf`/`.woff2` binaries are added under `assets/fonts/`.
 
 ---

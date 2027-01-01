@@ -16,7 +16,16 @@ export interface LicensesModalProps {
 
 type LicenseTab = 'summary' | 'gpl3' | 'libraries';
 
-const LIBRARY_NOTICES = [
+interface LibraryNotice {
+  readonly name: string;
+  readonly license: string;
+  readonly scope: string;
+  readonly copyright: string;
+  readonly source: string;
+  readonly licenseUrl?: string;
+}
+
+const LIBRARY_NOTICES: ReadonlyArray<LibraryNotice> = [
   {
     name: 'Maia-3 (CSSLab/maia3)',
     license: 'AGPL-3.0',
@@ -80,7 +89,39 @@ const LIBRARY_NOTICES = [
     copyright: 'Cole Bemis & Lucide Contributors',
     source: 'https://github.com/lucide-icons/lucide',
   },
-] as const;
+  {
+    name: 'Chessnut chess pieces',
+    license: 'Apache-2.0',
+    scope: 'Chess piece artwork (adapted with crescent-finial Kings, diagonal Bishop mitres, theme colors & shading)',
+    copyright: 'Alexis Luengas (commit 2b8eaf1)',
+    source: 'https://github.com/LexLuengas/chessnut-pieces',
+    licenseUrl: '/pieces/chessnut/LICENSE.txt',
+  },
+  {
+    name: 'Kosal chess pieces',
+    license: 'CC-BY-4.0',
+    scope: 'Chess piece artwork (adapted with crescent-finial Kings, theme colors & shading)',
+    copyright: 'Kosal Sen / Philatype (commit fea676a)',
+    source: 'https://github.com/philatype/kosal',
+    licenseUrl: '/pieces/kosal/LICENSE.txt',
+  },
+  {
+    name: 'Fantasy chess pieces',
+    license: 'MIT',
+    scope: 'Chess piece artwork (adapted with crescent-finial Kings, diagonal Bishop mitres, theme colors & shading)',
+    copyright: 'Maurizio Monge',
+    source: 'https://github.com/maurimo/chess-art',
+    licenseUrl: '/pieces/fantasy/LICENSE',
+  },
+  {
+    name: 'Spatial chess pieces',
+    license: 'MIT',
+    scope: 'Chess piece artwork (adapted with crescent-finial Kings, diagonal Bishop mitres, theme colors & shading)',
+    copyright: 'Maurizio Monge',
+    source: 'https://github.com/maurimo/chess-art',
+    licenseUrl: '/pieces/spatial/LICENSE',
+  },
+];
 
 export function LicensesModal({ open, onClose }: LicensesModalProps) {
   const [tab, setTab] = useState<LicenseTab>('summary');
@@ -336,14 +377,26 @@ export function LicensesModal({ open, onClose }: LicensesModalProps) {
                   </div>
                   <p className="mt-1 text-[11px] text-[var(--color-ivory-subtle)]">{lib.scope}</p>
                   <p className="mt-0.5 text-[11px] text-[var(--color-ivory-muted)]">{lib.copyright}</p>
-                  <a
-                    href={lib.source}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="mt-1 inline-flex items-center gap-1 text-[11px] text-[var(--color-brass-text)] underline underline-offset-2"
-                  >
-                    View source <ExternalLink className="h-3 w-3" />
-                  </a>
+                  <div className="mt-1 flex flex-wrap gap-3">
+                    <a
+                      href={lib.source}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 text-[11px] text-[var(--color-brass-text)] underline underline-offset-2"
+                    >
+                      View source <ExternalLink className="h-3 w-3" />
+                    </a>
+                    {lib.licenseUrl && (
+                      <a
+                        href={lib.licenseUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 text-[11px] text-[var(--color-brass-text)] underline underline-offset-2"
+                      >
+                        View license <FileText className="h-3 w-3" />
+                      </a>
+                    )}
+                  </div>
                 </div>
               ))}
             </div>

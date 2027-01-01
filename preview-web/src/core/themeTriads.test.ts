@@ -305,10 +305,16 @@ describe('themeEditor overrides, contrast math, CSS builders, and presets', () =
   it('validates supported piece styles and falls back safely to classic', () => {
     assert.deepEqual(
       PIECE_STYLES.map((s) => s.id),
-      ['classic', 'royal']
+      ['classic', 'royal', 'chessnut', 'kosal', 'fantasy', 'spatial']
     );
     assert.equal(sanitizePieceStyle('classic'), 'classic');
     assert.equal(sanitizePieceStyle('royal'), 'royal');
+    assert.equal(sanitizePieceStyle('chessnut'), 'chessnut');
+    assert.equal(sanitizePieceStyle('kosal'), 'kosal');
+    assert.equal(sanitizePieceStyle('fantasy'), 'fantasy');
+    assert.equal(sanitizePieceStyle('spatial'), 'spatial');
+    assert.equal(sanitizePieceStyle('celtic'), 'classic');
+    assert.equal(sanitizePieceStyle('merida'), 'classic');
     assert.equal(sanitizePieceStyle('unknown'), 'classic');
     assert.equal(sanitizePieceStyle(undefined), 'classic');
     assert.equal(sanitizePieceStyle(42), 'classic');

@@ -40,7 +40,13 @@ import {
 } from './themeEditor';
 
 export type AnimationSpeed = 'normal' | 'fast' | 'instant';
-export type PieceStyle = 'classic' | 'royal';
+export type PieceStyle =
+  | 'classic'
+  | 'royal'
+  | 'chessnut'
+  | 'kosal'
+  | 'fantasy'
+  | 'spatial';
 
 export const PIECE_STYLES: ReadonlyArray<{
   id: PieceStyle;
@@ -48,10 +54,14 @@ export const PIECE_STYLES: ReadonlyArray<{
 }> = [
   { id: 'classic', label: 'Classic' },
   { id: 'royal', label: 'Royal' },
+  { id: 'chessnut', label: 'Chessnut' },
+  { id: 'kosal', label: 'Kosal' },
+  { id: 'fantasy', label: 'Fantasy' },
+  { id: 'spatial', label: 'Spatial' },
 ];
 
 export function sanitizePieceStyle(raw: unknown): PieceStyle {
-  return raw === 'royal' ? 'royal' : 'classic';
+  return PIECE_STYLES.some((s) => s.id === raw) ? (raw as PieceStyle) : 'classic';
 }
 export type {
   ThemeMode,

@@ -460,11 +460,11 @@ export function SettingsScreen({
             Piece style
           </h2>
           <p className="text-xs text-[var(--color-ivory-muted)]">
-            Choose the chess piece artwork; both styles follow your active theme colors.
+            Choose the chess piece artwork; all styles follow your active theme colors.
           </p>
         </div>
 
-        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2" role="radiogroup" aria-label="Piece style">
+        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3" role="radiogroup" aria-label="Piece style">
           {PIECE_STYLES.map((style) => {
             const active = (s.pieceStyle ?? 'classic') === style.id;
             return (
