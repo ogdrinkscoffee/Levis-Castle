@@ -135,7 +135,7 @@ export function ReviewScreen({
       .evaluatePositionMultiPv(initialCustomFen, Math.min(12, reviewDepth), controller.signal, 2)
       .then((res) => {
         if (controller.signal.aborted) return;
-        const turn = new Chess(initialCustomFen).turn();
+        const turn = initialCustomFen.trim().split(/\s+/)[1] === 'b' ? 'b' : 'w';
         const sign = turn === 'w' ? 1 : -1;
         setQuickEval({
           whiteCp: res.pv1ScoreCp * sign,
@@ -144,8 +144,10 @@ export function ReviewScreen({
           lines: res.lines,
         });
       })
-      .catch(() => {
-        // Canceled or quiet fail
+      .catch((err) => {
+        if (!controller.signal.aborted) {
+          console.warn('[ReviewScreen] Custom position analysis failed:', err);
+        }
       });
     return () => controller.abort();
   }, [initialCustomFen, reviewDepth]);
@@ -340,6 +342,7 @@ export function ReviewScreen({
     for (let i = 1; i <= plies.length; i += 1) {
       const idx = (start + i - 1) % plies.length;
       if (plies[idx].tier === targetTier) {
+        setActiveBranchId(null);
         setSelectedPly(idx + 1);
         return;
       }
@@ -353,10 +356,11 @@ export function ReviewScreen({
       theme: boardPalette,
       appTheme,
       title: "Levi's Castle",
-      subtitle: activeTarget ? `${activeTarget.title} (Ply ${selectedPly})` : 'Position Analysis',
+      subtitle: activeTarget ? `${activeTarget.title} (Move ${selectedPly})` : 'Position Analysis',
       lastMoveUci: currentLastMove ? `${currentLastMove.from}${currentLastMove.to}` : null,
     });
     if (success) onNotify('Position image exported');
+    else onNotify("Couldn't export position image.");
   };
 
   // Keyboard navigation
@@ -404,6 +408,9 @@ export function ReviewScreen({
             value={customReviewTarget ? '' : activeTarget?.id ?? ''}
             onChange={(e) => {
               setCustomReviewTarget(null);
+              setQuickEval(null);
+              setBranches([]);
+              setActiveBranchId(null);
               onSelectGame(e.target.value);
             }}
             className="min-h-[42px] rounded-lg border border-[var(--color-parlor-border-strong)] bg-[var(--color-parlor-surface)] px-3 text-xs font-medium text-[var(--color-ivory)] focus:border-[var(--color-brass)] focus:outline-none"
@@ -411,7 +418,7 @@ export function ReviewScreen({
             {customReviewTarget && <option value="">Custom position or PGN</option>}
             {games.map((g) => (
               <option key={g.id} value={g.id}>
-                vs {g.opponentLabel} · {g.resultToken} ({g.moves.length} plies)
+                vs {g.opponentLabel} · {g.resultToken} ({g.moves.length} moves)
               </option>
             ))}
           </select>
@@ -527,7 +534,7 @@ export function ReviewScreen({
                   onClick={() =>
                     onSaveToStudy({
                       title: activeTarget
-                        ? `${activeTarget.title} ply ${selectedPly}`
+                        ? `${activeTarget.title} move ${selectedPly}`
                         : 'Saved position',
                       fen: currentFen,
                       notes: moveExplanation?.summary ?? '',
@@ -627,7 +634,7 @@ export function ReviewScreen({
           {activeTarget?.review && activeTarget.review.plies.length > 0 && (
             <div className="lr-bevel-card flex flex-col gap-2 rounded-xl p-3.5">
               <div className="flex items-center justify-between text-xs">
-                <span className="font-semibold text-[var(--color-ivory)]">Advantage evaluation graph</span>
+                <span className="font-semibold text-[var(--color-ivory)]">Evaluation graph</span>
                 <span className="font-mono-tabular text-[11px] text-[var(--color-ivory-subtle)]">
                   Click point to jump
                 </span>
@@ -642,9 +649,9 @@ export function ReviewScreen({
                 >
                   <defs>
                     <linearGradient id="evalGradient" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="0%" stopColor="rgba(200, 155, 75, 0.45)" />
+                      <stop offset="0%" stopColor="var(--color-brass)" stopOpacity="0.45" />
                       <stop offset="50%" stopColor="transparent" />
-                      <stop offset="100%" stopColor="rgba(56, 184, 130, 0.35)" />
+                      <stop offset="100%" stopColor="var(--color-emerald-accent)" stopOpacity="0.35" />
                     </linearGradient>
                   </defs>
                   {/* Step path */}
@@ -683,8 +690,11 @@ export function ReviewScreen({
                     <button
                       key={idx}
                       type="button"
-                      aria-label={`Jump to ply ${idx + 1}`}
-                      onClick={() => setSelectedPly(idx + 1)}
+                      aria-label={`Jump to move ${idx + 1}`}
+                      onClick={() => {
+                        setActiveBranchId(null);
+                        setSelectedPly(idx + 1);
+                      }}
                       className="h-full flex-1 hover:bg-white/10"
                     />
                   ))}
@@ -759,7 +769,7 @@ export function ReviewScreen({
                         key={tier}
                         type="button"
                         onClick={() => jumpToNextTierPly(tier)}
-                        title={`Jump to next ${tier} ply`}
+                        title={`Jump to next ${tier} move`}
                         className="lr-press inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-[11px] font-semibold hover:scale-105"
                         style={{
                           borderColor: tierColor(tier),
@@ -782,7 +792,7 @@ export function ReviewScreen({
               <div className="flex flex-col gap-1 rounded-lg border border-[var(--color-parlor-border)] bg-[var(--color-parlor-bg)] p-3 text-xs">
                 <div className="flex items-center justify-between">
                   <span className="font-mono-tabular font-bold text-[var(--color-ivory)]">
-                    Ply {currentAnnotation.plyIndex + 1}: {currentAnnotation.san}
+                    Move {currentAnnotation.plyIndex + 1}: {currentAnnotation.san}
                   </span>
                   <span
                     className="rounded px-2 py-0.5 font-semibold"
@@ -955,7 +965,7 @@ export function ReviewScreen({
                 className="lr-press inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-lg border border-[var(--color-parlor-border-strong)] bg-[var(--color-parlor-surface)] px-3 text-xs font-medium text-[var(--color-ivory)] hover:border-[var(--color-brass)] disabled:opacity-40"
               >
                 <Upload className="h-3.5 w-3.5" />
-                Load PGN into Review
+                Analyze PGN
               </button>
             </div>
           </details>

@@ -173,7 +173,8 @@ async function openModelCache(): Promise<Cache | null> {
   try {
     if (typeof caches === 'undefined') return null;
     return await caches.open(CACHE_NAME);
-  } catch {
+  } catch (err) {
+    console.warn('[maia3Worker] CacheStorage unavailable:', err);
     return null;
   }
 }
@@ -196,11 +197,12 @@ async function readCachedModel(
     const buf = await hit.arrayBuffer();
     const sha256 = await verifyBytesAndSha(id, buf, expectedBytes, expectedSha256, 'CacheStorage');
     return { bytes: buf, sha256 };
-  } catch {
+  } catch (err) {
+    console.warn('[maia3Worker] Cached model verification failed; evicting entry:', err);
     try {
       await cache.delete(key);
-    } catch {
-      // Ignore cache delete failure in restricted webviews.
+    } catch (deleteErr) {
+      console.warn('[maia3Worker] Cache delete failed:', deleteErr);
     }
     return null;
   }
@@ -220,8 +222,8 @@ async function writeCachedModel(bytes: ArrayBuffer, expectedSha256: string): Pro
         },
       })
     );
-  } catch {
-    // Quota limits or private browsing must not block inference.
+  } catch (err) {
+    console.warn('[maia3Worker] Could not cache model weights:', err);
   }
 }
 
@@ -317,8 +319,8 @@ async function resolveWasmBinaryUrl(wasmBase: string, cdnFallbackUrl: string): P
     if (res.ok && !ct.includes('text/html')) {
       return localUrl;
     }
-  } catch {
-    // Fall back to version-matched jsDelivr CDN binary.
+  } catch (err) {
+    console.warn('[maia3Worker] Local ORT WASM check failed, using CDN fallback:', err);
   }
 
   return cdnFallbackUrl;
@@ -336,8 +338,22 @@ function validateLegalMoveUci(fen: string, uci: string): boolean {
     const to = uci.slice(2, 4) as Square;
     const promotion = (uci[4] || undefined) as PieceSymbol | undefined;
     return Boolean(chess.move({ from, to, promotion }));
-  } catch {
+  } catch (err) {
+    console.warn('[maia3Worker] UCI legality check failed:', err);
     return false;
+  }
+}
+
+function disposeTensorMap(map: Record<string, ort.Tensor | undefined> | null): void {
+  if (!map) return;
+  for (const tensor of Object.values(map)) {
+    if (tensor && typeof tensor.dispose === 'function') {
+      try {
+        tensor.dispose();
+      } catch (err) {
+        console.warn('[maia3Worker] Failed to dispose tensor:', err);
+      }
+    }
   }
 }
 
@@ -367,94 +383,100 @@ async function runFp16Inference(
     elo_oppo: new ort.Tensor('float32', Float32Array.from([clamp(oppoElo, 0, 5000)]), [1]),
   };
 
-  const outputs = await activeSession.run(feeds);
-  const moveTensor = outputs.logits_move;
-  const valueTensor = outputs.logits_value;
-  if (!moveTensor || !valueTensor) {
-    throw new Error('Maia-3 model output is missing logits_move or logits_value.');
-  }
-
-  const moveLogits = moveTensor.data as Float32Array;
-  const valueLogits = valueTensor.data as Float32Array;
-  if (moveLogits.length < NUM_MOVES || valueLogits.length < 3) {
-    throw new Error(
-      `Maia-3 returned unexpected logit dimensions (${moveLogits.length}, ${valueLogits.length}).`
-    );
-  }
-
-  const moveToIndex = getMoveToIndex();
-  const legal = chess.moves({ verbose: true });
-  const mask = new Uint8Array(NUM_MOVES);
-  const legalEntries: Array<{ uci: string; index: number }> = [];
-  for (const m of legal) {
-    const uci = `${m.from}${m.to}${m.promotion ?? ''}`;
-    const lookup = mirrored ? mirrorMove(uci) : uci;
-    const idx = moveToIndex.get(lookup);
-    if (idx === undefined) continue;
-    if (!Number.isFinite(moveLogits[idx])) {
-      throw new Error(`Maia-3 returned a non-finite logit for move ${uci}.`);
+  let outputs: Record<string, ort.Tensor> | null = null;
+  try {
+    outputs = await activeSession.run(feeds);
+    const moveTensor = outputs.logits_move;
+    const valueTensor = outputs.logits_value;
+    if (!moveTensor || !valueTensor) {
+      throw new Error('Maia-3 model output is missing logits_move or logits_value.');
     }
-    mask[idx] = 1;
-    legalEntries.push({ uci, index: idx });
-  }
-  if (legalEntries.length === 0) {
-    throw new Error(`No legal moves available at FEN ${fen}.`);
-  }
 
-  const t = Math.max(temperature, 1e-9);
-  const scale = temperature > 0 ? 1 / t : 1;
-  const scaled = new Float64Array(NUM_MOVES);
-  for (let i = 0; i < NUM_MOVES; i += 1) {
-    scaled[i] = mask[i] ? moveLogits[i] * scale : -Infinity;
-  }
-  const probs = softmax(Array.from(scaled), mask);
+    const moveLogits = moveTensor.data as Float32Array;
+    const valueLogits = valueTensor.data as Float32Array;
+    if (moveLogits.length < NUM_MOVES || valueLogits.length < 3) {
+      throw new Error(
+        `Maia-3 returned unexpected logit dimensions (${moveLogits.length}, ${valueLogits.length}).`
+      );
+    }
 
-  let bestMoveUci: string;
-  if (temperature === 0) {
-    let bestEntry = legalEntries[0];
-    let bestScore = -Infinity;
-    for (const entry of legalEntries) {
-      const score = moveLogits[entry.index];
-      if (score > bestScore) {
-        bestScore = score;
-        bestEntry = entry;
+    const moveToIndex = getMoveToIndex();
+    const legal = chess.moves({ verbose: true });
+    const mask = new Uint8Array(NUM_MOVES);
+    const legalEntries: Array<{ uci: string; index: number }> = [];
+    for (const m of legal) {
+      const uci = `${m.from}${m.to}${m.promotion ?? ''}`;
+      const lookup = mirrored ? mirrorMove(uci) : uci;
+      const idx = moveToIndex.get(lookup);
+      if (idx === undefined) continue;
+      if (!Number.isFinite(moveLogits[idx])) {
+        throw new Error(`Maia-3 returned a non-finite logit for move ${uci}.`);
       }
+      mask[idx] = 1;
+      legalEntries.push({ uci, index: idx });
     }
-    bestMoveUci = bestEntry.uci;
-  } else {
-    const legalProbs = legalEntries.map((e) => probs[e.index]);
-    const choice = sampleIndex(legalProbs, 1.0);
-    bestMoveUci = legalEntries[choice]?.uci ?? legalEntries[0].uci;
-  }
+    if (legalEntries.length === 0) {
+      throw new Error(`No legal moves available at FEN ${fen}.`);
+    }
 
-  const wdl = wdlFromValueLogits([valueLogits[0], valueLogits[1], valueLogits[2]]);
-  const winProbability = winProbabilityFromWdl(wdl);
+    const t = Math.max(temperature, 1e-9);
+    const scale = temperature > 0 ? 1 / t : 1;
+    const scaled = new Float64Array(NUM_MOVES);
+    for (let i = 0; i < NUM_MOVES; i += 1) {
+      scaled[i] = mask[i] ? moveLogits[i] * scale : -Infinity;
+    }
+    const probs = softmax(Array.from(scaled), mask);
 
-  const ranked = legalEntries
-    .map((entry) => ({
-      uci: entry.uci,
-      probability: probs[entry.index],
-      wdl,
+    let bestMoveUci: string;
+    if (temperature === 0) {
+      let bestEntry = legalEntries[0];
+      let bestScore = -Infinity;
+      for (const entry of legalEntries) {
+        const score = moveLogits[entry.index];
+        if (score > bestScore) {
+          bestScore = score;
+          bestEntry = entry;
+        }
+      }
+      bestMoveUci = bestEntry.uci;
+    } else {
+      const legalProbs = legalEntries.map((e) => probs[e.index]);
+      const choice = sampleIndex(legalProbs, 1.0);
+      bestMoveUci = legalEntries[choice]?.uci ?? legalEntries[0].uci;
+    }
+
+    const wdl = wdlFromValueLogits([valueLogits[0], valueLogits[1], valueLogits[2]]);
+    const winProbability = winProbabilityFromWdl(wdl);
+
+    const ranked = legalEntries
+      .map((entry) => ({
+        uci: entry.uci,
+        probability: probs[entry.index],
+        wdl,
+        winProbability,
+      }))
+      .sort((a, b) => b.probability - a.probability);
+
+    const candidates: MoveCandidate[] = ranked.slice(0, Math.max(1, topK));
+
+    if (!validateLegalMoveUci(fen, bestMoveUci)) {
+      const safeCandidate = candidates.find((c) => validateLegalMoveUci(fen, c.uci));
+      if (!safeCandidate) {
+        throw new Error(`Maia-3 returned an illegal move (${bestMoveUci}).`);
+      }
+      bestMoveUci = safeCandidate.uci;
+    }
+
+    return {
+      bestMoveUci,
       winProbability,
-    }))
-    .sort((a, b) => b.probability - a.probability);
-
-  const candidates: MoveCandidate[] = ranked.slice(0, Math.max(1, topK));
-
-  if (!validateLegalMoveUci(fen, bestMoveUci)) {
-    const safeCandidate = candidates.find((c) => validateLegalMoveUci(fen, c.uci));
-    if (!safeCandidate) {
-      throw new Error(`Maia-3 returned an illegal move (${bestMoveUci}).`);
-    }
-    bestMoveUci = safeCandidate.uci;
+      wdl,
+      candidates,
+    };
+  } finally {
+    disposeTensorMap(feeds);
+    disposeTensorMap(outputs);
   }
-
-  return {
-    bestMoveUci,
-    winProbability,
-    wdl,
-    candidates,
-  };
 }
 
 async function warmupSession(activeSession: ort.InferenceSession): Promise<void> {
@@ -465,7 +487,13 @@ async function warmupSession(activeSession: ort.InferenceSession): Promise<void>
     elo_self: new ort.Tensor('float32', Float32Array.from([1500]), [1]),
     elo_oppo: new ort.Tensor('float32', Float32Array.from([1500]), [1]),
   };
-  await activeSession.run(feeds);
+  let outputs: Record<string, ort.Tensor> | null = null;
+  try {
+    outputs = await activeSession.run(feeds);
+  } finally {
+    disposeTensorMap(feeds);
+    disposeTensorMap(outputs);
+  }
 }
 
 self.onmessage = async (ev: MessageEvent<Maia3WorkerInbound>) => {

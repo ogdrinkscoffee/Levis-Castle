@@ -146,7 +146,8 @@ export function tryPlayBranchMove(
 
   if (!branch) {
     const moveNo = Math.floor(startPly / 2) + 1;
-    const prefix = new Chess(baseFen).turn() === 'w' ? `${moveNo}.` : `${moveNo}...`;
+    const isBlackToMove = baseFen.trim().split(/\s+/)[1] === 'b';
+    const prefix = isBlackToMove ? `${moveNo}...` : `${moveNo}.`;
     return {
       nextBranch: {
         id: `var_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,

@@ -615,7 +615,7 @@ export function ChessBoard({
   return (
     <div
       className="lr-board-frame relative w-full select-none"
-      style={{ backgroundColor: palette.frame }}
+      style={{ backgroundColor: `var(--board-frame-custom, ${palette.frame})` }}
       data-testid="chess-board-2d"
     >
       <div
@@ -662,8 +662,12 @@ export function ChessBoard({
                 threatenedSquares.has(cell.square)
             );
 
-            const bg = isLight ? palette.light : palette.dark;
-            const coordColor = isLight ? palette.lightCoord : palette.darkCoord;
+            const bg = isLight
+              ? `var(--board-light-custom, ${palette.light})`
+              : `var(--board-dark-custom, ${palette.dark})`;
+            const coordColor = isLight
+              ? `var(--board-light-coord-custom, ${palette.lightCoord})`
+              : `var(--board-dark-coord-custom, ${palette.darkCoord})`;
 
             const pieceLabel = cell.piece
               ? `${cell.piece.color === 'w' ? 'White' : 'Black'} ${PIECE_NAMES[cell.piece.type]}`
@@ -726,13 +730,13 @@ export function ChessBoard({
                 )}
 
                 {isDragHover && (
-                  <span className="pointer-events-none absolute inset-0 ring-2 ring-inset ring-[#F4EDE1]/90" />
+                  <span className="pointer-events-none absolute inset-0 ring-2 ring-inset ring-[var(--color-ivory)]/80" />
                 )}
 
                 {isHintSquare && !isSelected && (
                   <span
-                    className="pointer-events-none absolute inset-0 ring-2 ring-inset ring-[#38B882]"
-                    style={{ backgroundColor: 'rgba(56, 184, 130, 0.30)' }}
+                    className="pointer-events-none absolute inset-0 ring-2 ring-inset ring-[var(--color-emerald-accent)]"
+                    style={{ backgroundColor: 'color-mix(in srgb, var(--color-emerald-accent) 30%, transparent)' }}
                   />
                 )}
 
@@ -748,8 +752,8 @@ export function ChessBoard({
 
                 {isConfirmSquare && (
                   <span
-                    className="pointer-events-none absolute inset-0 ring-2 ring-inset ring-[#38B882]"
-                    style={{ backgroundColor: 'rgba(56, 184, 130, 0.34)' }}
+                    className="pointer-events-none absolute inset-0 ring-2 ring-inset ring-[var(--color-emerald-accent)]"
+                    style={{ backgroundColor: 'color-mix(in srgb, var(--color-emerald-accent) 34%, transparent)' }}
                   />
                 )}
 
@@ -945,7 +949,7 @@ export function ChessBoard({
 
       {pendingConfirm && onMove && (
         <div
-          className="absolute bottom-3 left-1/2 z-30 flex -translate-x-1/2 items-center gap-2 rounded border border-[var(--color-emerald-accent)]/60 bg-[var(--color-parlor-surface)] px-3 py-1.5 shadow-xl"
+          className="absolute bottom-3 left-1/2 z-30 flex -translate-x-1/2 items-center gap-2 rounded border border-[var(--color-brass)]/60 bg-[var(--color-parlor-surface)] px-3 py-1.5 shadow-xl"
           role="dialog"
           aria-label="Confirm move"
         >
@@ -962,7 +966,7 @@ export function ChessBoard({
               onMove(chosen.from, chosen.to, chosen.promotion);
               setSelectedSquare(null);
             }}
-            className="rounded bg-[var(--color-emerald-accent)] px-2.5 py-0.5 text-xs font-semibold text-[#102018]"
+            className="rounded bg-[var(--color-brass)] px-2.5 py-0.5 text-xs font-semibold text-[var(--color-brass-ink)]"
           >
             Confirm
           </button>

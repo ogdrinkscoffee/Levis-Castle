@@ -124,6 +124,13 @@ test('evaluateGameOutcome detects checkmate and computeCapturedMaterial tracks a
   const captured = computeCapturedMaterial('4k3/8/8/8/8/8/4Q3/4K3 w - - 0 1');
   assert.equal(captured.advantageWhite, 9);
   assert.ok(captured.capturedByWhite.includes('q'));
+
+  const malformed = computeCapturedMaterial('not-a-valid-fen');
+  assert.deepEqual(malformed, {
+    capturedByWhite: [],
+    capturedByBlack: [],
+    advantageWhite: 0,
+  });
 });
 
 test('parlorData preserves 12 bots, non-duplicated engine badges, fail-closed Maia-3 status, and UCI strength mapping', () => {

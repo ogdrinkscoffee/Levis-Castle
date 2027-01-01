@@ -16,9 +16,13 @@ export const BOARD_THEMES: ReadonlyArray<{
   { id: 'walnut', label: 'Walnut', light: '#E7D5B7', dark: '#8C6239', frame: '#3B2B1E', lightCoord: '#624327', darkCoord: '#F1E2CA' },
   { id: 'slate', label: 'Slate', light: '#D7DDE4', dark: '#566A7E', frame: '#26303A', lightCoord: '#374757', darkCoord: '#E9EEF4' },
   { id: 'tournament', label: 'Tournament', light: '#ECE6CD', dark: '#5E7F4E', frame: '#2C3826', lightCoord: '#3B5430', darkCoord: '#F4EFE0' },
+  { id: 'orange', label: 'Orange', light: '#F6E0CC', dark: '#C25E1E', frame: '#4A210A', lightCoord: '#6B2F0C', darkCoord: '#FFF3E8' },
   { id: 'emerald', label: 'Emerald', light: '#E3EFE9', dark: '#2F6F5E', frame: '#19362E', lightCoord: '#1F5144', darkCoord: '#ECF7F1' },
   { id: 'ocean', label: 'Ocean', light: '#DDEBF2', dark: '#3D6E8F', frame: '#1A3142', lightCoord: '#254C67', darkCoord: '#EBF4FA' },
   { id: 'midnight', label: 'Midnight', light: '#C5C8D4', dark: '#3B3F52', frame: '#181A24', lightCoord: '#2B2E3E', darkCoord: '#E5E7F0' },
+  { id: 'crimson', label: 'Crimson', light: '#EED9DA', dark: '#7F3C46', frame: '#38181D', lightCoord: '#5D242D', darkCoord: '#F6E5E7' },
+  { id: 'amber', label: 'Amber', light: '#F1DFC0', dark: '#A16B2D', frame: '#3F2910', lightCoord: '#6B4218', darkCoord: '#FAF0DC' },
+  { id: 'lavender', label: 'Lavender', light: '#E4DFEE', dark: '#6E5E96', frame: '#28213B', lightCoord: '#433663', darkCoord: '#F2EFF9' },
 ];
 
 export function extractBoardMatrix(
@@ -102,13 +106,31 @@ export async function exportPositionPng(params: {
   const ctx = canvas.getContext('2d');
   if (!ctx) return false;
 
-  const colors = BOARD_THEMES.find((t) => t.id === params.theme) ?? BOARD_THEMES[0];
+  const baseColors = BOARD_THEMES.find((t) => t.id === params.theme) ?? BOARD_THEMES[0];
   const triad = getThemeTriad(params.appTheme ?? 'dark');
+  const rootStyle = typeof window !== 'undefined' ? window.getComputedStyle(document.documentElement) : null;
+  const readVar = (name: string, fallback: string) => {
+    const val = rootStyle?.getPropertyValue(name).trim();
+    return val && val.length > 0 ? val : fallback;
+  };
+  const colors = {
+    light: readVar('--board-light-custom', baseColors.light),
+    dark: readVar('--board-dark-custom', baseColors.dark),
+    frame: readVar('--board-frame-custom', baseColors.frame),
+    lightCoord: readVar('--board-light-coord-custom', baseColors.lightCoord),
+    darkCoord: readVar('--board-dark-coord-custom', baseColors.darkCoord),
+  };
+  const exportBg = readVar('--color-parlor-bg', triad.exportCanvas.bg);
+  const exportTitle = readVar('--color-ivory', triad.exportCanvas.title);
+  const exportAccent = readVar('--color-brass', triad.exportCanvas.accent);
+  const whitePieceFill = readVar('--piece-w-fill', triad.pieces.white.fill);
+  const whitePieceStroke = readVar('--piece-w-stroke', triad.pieces.white.stroke);
+  const blackPieceFill = readVar('--piece-b-fill', triad.pieces.black.fill);
 
-  ctx.fillStyle = triad.exportCanvas.bg;
+  ctx.fillStyle = exportBg;
   ctx.fillRect(0, 0, width, height);
 
-  ctx.fillStyle = triad.exportCanvas.title;
+  ctx.fillStyle = exportTitle;
   ctx.font = '600 32px Georgia, serif';
   ctx.fillText(params.title ?? "Levi's Castle", ox, 54);
   if (params.subtitle) {
@@ -160,10 +182,10 @@ export async function exportPositionPng(params: {
         ctx.font = `${Math.round(sq * 0.72)}px "Segoe UI Symbol", "Apple Symbols", serif`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillStyle = piece.color === 'w' ? triad.pieces.white.fill : triad.pieces.black.fill;
+        ctx.fillStyle = piece.color === 'w' ? whitePieceFill : blackPieceFill;
         if (piece.color === 'w') {
           ctx.lineWidth = 3;
-          ctx.strokeStyle = triad.pieces.white.stroke;
+          ctx.strokeStyle = whitePieceStroke;
           ctx.strokeText(glyph, x + sq / 2, y + sq / 2 + 4);
         }
         ctx.fillText(glyph, x + sq / 2, y + sq / 2 + 4);
@@ -177,7 +199,7 @@ export async function exportPositionPng(params: {
   ctx.font = '400 14px ui-monospace, monospace';
   const shortFen = params.fen.length > 74 ? `${params.fen.slice(0, 71)}...` : params.fen;
   ctx.fillText(`FEN: ${shortFen}`, ox, oy + boardSize + 44);
-  ctx.fillStyle = triad.exportCanvas.accent;
+  ctx.fillStyle = exportAccent;
   ctx.font = '600 14px system-ui, sans-serif';
   ctx.fillText("Levi's Castle", ox, oy + boardSize + 72);
 

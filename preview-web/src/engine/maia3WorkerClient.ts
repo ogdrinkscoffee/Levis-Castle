@@ -74,7 +74,8 @@ function validateLegalMoveUci(fen: string, uci: string): boolean {
     const to = uci.slice(2, 4) as Square;
     const promotion = (uci[4] || undefined) as PieceSymbol | undefined;
     return Boolean(c.move({ from, to, promotion }));
-  } catch {
+  } catch (err) {
+    console.warn('[maia3Client] UCI legality check failed:', err);
     return false;
   }
 }
@@ -249,15 +250,15 @@ export class Maia3WorkerClient {
     if (!pack.enabled || !pack.sha256) {
       return;
     }
-    void this.ensureLoaded().catch(() => {
-      // Snapshot records any failure cleanly; PlayScreen offers explicit Retry if a Maia-3 match is started.
+    void this.ensureLoaded().catch((err) => {
+      console.warn('[maia3Client] Background preload skipped:', err);
     });
   }
 
   async ensureLoaded(opts?: { signal?: AbortSignal; customBytes?: ArrayBuffer }): Promise<Maia3Snapshot> {
     const pack = getMaia3PackStatus();
     if (!pack.enabled || !pack.sha256) {
-      const errMsg = 'Maia-3 manifest is locked (missing verified SHA-256 checksum or license).';
+      const errMsg = 'Maia-3 is unavailable right now.';
       this.emit({ status: 'error', error: errMsg, progress: null });
       throw new Error(errMsg);
     }
@@ -279,8 +280,8 @@ export class Maia3WorkerClient {
           total: pack.expectedBytes,
           percent: 0,
           message: opts?.customBytes
-            ? 'Inspecting selected .onnx file...'
-            : 'Loading Maia-3 neural network...',
+            ? 'Checking selected file...'
+            : 'Loading Maia-3...',
         },
       });
 
@@ -371,7 +372,7 @@ export class Maia3WorkerClient {
     );
 
     if (reply.type !== 'prediction') {
-      throw new Error('Unexpected Maia-3 worker response.');
+      throw new Error('Maia-3 could not respond right now.');
     }
     if (!validateLegalMoveUci(req.fen, reply.bestMoveUci)) {
       throw new Error(`Maia-3 proposed an illegal move (${reply.bestMoveUci}).`);

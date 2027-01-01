@@ -23,8 +23,8 @@ class ChessSoundEngine {
       if (typeof navigator.vibrate === 'function') {
         navigator.vibrate(pattern);
       }
-    } catch {
-      // Vibration blocked or unsupported — no action needed.
+    } catch (err) {
+      console.warn('[sound] Vibration blocked or unsupported:', err);
     }
   }
 
@@ -43,10 +43,13 @@ class ChessSoundEngine {
         this.ctx = new AudioCtx();
       }
       if (this.ctx.state === 'suspended') {
-        void this.ctx.resume();
+        void this.ctx.resume().catch((err) => {
+          console.warn('[sound] AudioContext resume blocked:', err);
+        });
       }
       return this.ctx;
-    } catch {
+    } catch (err) {
+      console.warn('[sound] Failed to initialize AudioContext:', err);
       return null;
     }
   }
@@ -140,7 +143,9 @@ class ChessSoundEngine {
 
   dispose(): void {
     if (this.ctx) {
-      void this.ctx.close();
+      void this.ctx.close().catch((err) => {
+        console.warn('[sound] AudioContext close failed:', err);
+      });
       this.ctx = null;
     }
   }

@@ -20,7 +20,6 @@ import {
 import type { PickerPreferences } from '../core/storage';
 import { BotProfileEmblem, getBotAccentTheme, resolveBotStyle } from './BotProfileEmblem';
 import { EloArcGauge } from './ParlorHardware';
-import { InfoPopover } from './InfoPopover';
 import { SlidingTabs } from './ParlorMotion';
 
 function handleCardSpotlight(e: React.PointerEvent<HTMLElement>) {
@@ -37,7 +36,6 @@ export interface BotPickerProps {
   readonly onChange: (next: PickerPreferences) => void;
   readonly onStartEngineGame: (override?: Partial<PickerPreferences>) => void;
   readonly onStartPassAndPlay: () => void;
-  readonly onOpenPackManager: () => void;
   readonly compact?: boolean;
 }
 
@@ -124,7 +122,6 @@ export function BotPicker({
   onChange,
   onStartEngineGame,
   onStartPassAndPlay,
-  onOpenPackManager,
   compact = false,
 }: BotPickerProps) {
   const sliderRef = useRef<HTMLInputElement | null>(null);
@@ -197,7 +194,6 @@ export function BotPicker({
 
   const handleMaia3EngineClick = () => {
     if (!maia3.enabled) {
-      onOpenPackManager();
       return;
     }
     if (picker.tab === 'roster') {
@@ -221,7 +217,7 @@ export function BotPicker({
 
   return (
     <div className="flex w-full min-w-0 flex-1 flex-col gap-4 @container" data-testid="merged-engine-picker">
-      {/* Row 1: Mode toggle + info popover */}
+      {/* Row 1: Mode toggle */}
       <div className="flex min-w-0 items-center justify-between gap-3">
         <SlidingTabs<'roster' | 'custom'>
           tabs={[
@@ -230,14 +226,7 @@ export function BotPicker({
           ]}
           value={picker.tab}
           onChange={(tab) => onChange({ ...picker, tab })}
-          className="w-[240px] max-w-[calc(100%-48px)] shrink-0"
-        />
-
-        <InfoPopover
-          label="Opponent details"
-          title="Opponents"
-          body="Play against Stockfish (250–3190 or full strength) or Maia-3 (600–2600), which plays more human-style moves."
-          align="right"
+          className="w-[240px] max-w-full shrink-0"
         />
       </div>
 

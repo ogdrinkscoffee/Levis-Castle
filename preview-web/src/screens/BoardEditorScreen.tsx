@@ -149,11 +149,16 @@ export function BoardEditorScreen({
               <button
                 type="button"
                 onClick={async () => {
+                  if (!navigator.clipboard?.writeText) {
+                    onNotify('Clipboard unavailable — copy the FEN field manually.');
+                    return;
+                  }
                   try {
                     await navigator.clipboard.writeText(fenText);
                     onNotify('FEN copied');
-                  } catch {
-                    onNotify('Copy failed');
+                  } catch (err) {
+                    console.warn('[BoardEditor] Clipboard write failed:', err);
+                    onNotify('Clipboard permission denied — copy the FEN field manually.');
                   }
                 }}
                 className="lr-press inline-flex min-h-[32px] items-center gap-1 rounded-md border border-[var(--color-parlor-border)] bg-[var(--color-parlor-bg)] px-2.5 text-[11px] font-semibold text-[var(--color-ivory)] hover:border-[var(--color-brass)]"

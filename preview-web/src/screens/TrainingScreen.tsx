@@ -111,10 +111,17 @@ export function TrainingScreen({
     let chess: Chess;
     try {
       chess = new Chess(drillFen);
+    } catch (err) {
+      console.warn('[TrainingScreen] Invalid drill FEN:', err);
+      onNotify("This drill position couldn't be read. Try resetting the drill.");
+      return;
+    }
+    let moved;
+    try {
+      moved = chess.move({ from, to, promotion });
     } catch {
       return;
     }
-    const moved = chess.move({ from, to, promotion });
     if (!moved) return;
     setDrillFen(chess.fen());
     setDrillLastMove(`${from}${to}`);
@@ -133,24 +140,29 @@ export function TrainingScreen({
     }
 
     const delayMs = lowBatteryMode ? 60 : 320;
+    const postPlayerFen = chess.fen();
     replyTimerRef.current = window.setTimeout(() => {
       replyTimerRef.current = null;
-      const reply = pickSimpleEndgameReply(chess.fen());
+      const reply = pickSimpleEndgameReply(postPlayerFen);
       if (!reply) return;
-      const rChess = new Chess(chess.fen());
-      const rm = rChess.move({
-        from: reply.slice(0, 2) as Square,
-        to: reply.slice(2, 4) as Square,
-        promotion: reply[4] as PieceSymbol | undefined,
-      });
-      if (!rm) return;
-      setDrillFen(rChess.fen());
-      setDrillLastMove(`${rm.from}${rm.to}`);
-      soundEngine.playMove();
-      if (rChess.isCheckmate()) {
-        setDrillStatus('lost');
-      } else if (rChess.isDraw()) {
-        setDrillStatus('draw');
+      try {
+        const rChess = new Chess(postPlayerFen);
+        const rm = rChess.move({
+          from: reply.slice(0, 2) as Square,
+          to: reply.slice(2, 4) as Square,
+          promotion: reply[4] as PieceSymbol | undefined,
+        });
+        if (!rm) return;
+        setDrillFen(rChess.fen());
+        setDrillLastMove(`${rm.from}${rm.to}`);
+        soundEngine.playMove();
+        if (rChess.isCheckmate()) {
+          setDrillStatus('lost');
+        } else if (rChess.isDraw()) {
+          setDrillStatus('draw');
+        }
+      } catch (err) {
+        console.warn('[TrainingScreen] Endgame reply move failed:', err);
       }
     }, delayMs);
   };
@@ -181,30 +193,40 @@ export function TrainingScreen({
 
   const currentPuzzleFen = useMemo(() => {
     if (!currentPuzzle) return new Chess().fen();
-    const c = new Chess(currentPuzzle.fen);
-    for (let i = 0; i < puzzlePly && i < currentPuzzle.movesUci.length; i += 1) {
-      const uci = currentPuzzle.movesUci[i];
-      c.move({
-        from: uci.slice(0, 2) as Square,
-        to: uci.slice(2, 4) as Square,
-        promotion: (uci[4] as 'q' | 'r' | 'b' | 'n' | undefined) ?? undefined,
-      });
+    try {
+      const c = new Chess(currentPuzzle.fen);
+      for (let i = 0; i < puzzlePly && i < currentPuzzle.movesUci.length; i += 1) {
+        const uci = currentPuzzle.movesUci[i];
+        c.move({
+          from: uci.slice(0, 2) as Square,
+          to: uci.slice(2, 4) as Square,
+          promotion: (uci[4] as 'q' | 'r' | 'b' | 'n' | undefined) ?? undefined,
+        });
+      }
+      return c.fen();
+    } catch (err) {
+      console.warn('[TrainingScreen] Failed to replay puzzle position:', err);
+      return currentPuzzle.fen;
     }
-    return c.fen();
   }, [currentPuzzle, puzzlePly]);
 
   const currentOpeningFen = useMemo(() => {
     if (!currentOpening) return new Chess().fen();
-    const c = new Chess(currentOpening.initialFen);
-    for (let i = 0; i < openingPly && i < currentOpening.movesUci.length; i += 1) {
-      const uci = currentOpening.movesUci[i];
-      c.move({
-        from: uci.slice(0, 2) as Square,
-        to: uci.slice(2, 4) as Square,
-        promotion: (uci[4] as 'q' | 'r' | 'b' | 'n' | undefined) ?? undefined,
-      });
+    try {
+      const c = new Chess(currentOpening.initialFen);
+      for (let i = 0; i < openingPly && i < currentOpening.movesUci.length; i += 1) {
+        const uci = currentOpening.movesUci[i];
+        c.move({
+          from: uci.slice(0, 2) as Square,
+          to: uci.slice(2, 4) as Square,
+          promotion: (uci[4] as 'q' | 'r' | 'b' | 'n' | undefined) ?? undefined,
+        });
+      }
+      return c.fen();
+    } catch (err) {
+      console.warn('[TrainingScreen] Failed to replay opening line:', err);
+      return currentOpening.initialFen;
     }
-    return c.fen();
   }, [currentOpening, openingPly]);
 
   const handleImportPuzzles = (raw: string, sourceName: string) => {
@@ -345,9 +367,18 @@ export function TrainingScreen({
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
-    const text = await file.text();
-    if (kind === 'puzzles') handleImportPuzzles(text, file.name);
-    else handleImportOpenings(text, file.name);
+    if (file.size > 5 * 1024 * 1024) {
+      setImportError('This file is too large (max 5 MB).');
+      return;
+    }
+    try {
+      const text = await file.text();
+      if (kind === 'puzzles') handleImportPuzzles(text, file.name);
+      else handleImportOpenings(text, file.name);
+    } catch (err) {
+      console.warn('[TrainingScreen] Failed to read uploaded file:', err);
+      setImportError('Could not read that file. Check file permissions and try again.');
+    }
   };
 
   return (
@@ -421,10 +452,10 @@ export function TrainingScreen({
                 <Lock className="mt-0.5 h-5 w-5 shrink-0 text-[var(--color-brass-text)]" />
                 <div>
                   <h2 className="font-display text-lg font-bold text-[var(--color-ivory)]">
-                    No puzzle pack installed
+                    No puzzles loaded yet
                   </h2>
                   <p className="mt-1 text-xs leading-relaxed text-[var(--color-ivory-muted)]">
-                    Import a puzzle pack (<code className="font-mono-tabular text-[var(--color-brass-text)]">{`{ id, fen, moves, rating }`}</code>) to start practicing tactics.
+                    Upload a JSON puzzle file or paste puzzles below to start practicing tactics.
                   </p>
                 </div>
               </div>
@@ -446,7 +477,7 @@ export function TrainingScreen({
                 rows={3}
                 value={puzzlePaste}
                 onChange={(e) => setPuzzlePaste(e.target.value)}
-                placeholder='Paste JSON puzzle array, e.g. [{"id":"p1","fen":"r1bqk2r/pppp1ppp/2n2n2/2b1p3/2B1P3/3P1N2/PPP2PPP/RNBQK2R w KQkq - 1 5","moves":["c4f7","e8f7"],"rating":1400}]'
+                placeholder="Paste puzzle JSON here"
                 className="font-mono-tabular w-full rounded-lg border border-[var(--color-parlor-border-strong)] bg-[var(--color-parlor-bg)] p-3 text-xs text-[var(--color-ivory)] placeholder:text-[var(--color-ivory-subtle)] focus:border-[var(--color-brass)] focus:outline-none"
               />
               {puzzlePaste.trim() && (
@@ -456,7 +487,7 @@ export function TrainingScreen({
                     onClick={() => handleImportPuzzles(puzzlePaste, 'pasted-json')}
                     className="lr-press rounded-lg border border-[var(--color-parlor-border-strong)] bg-[var(--color-parlor-surface)] px-3.5 py-2 text-xs font-semibold text-[var(--color-ivory)] hover:border-[var(--color-brass)]"
                   >
-                    Validate and load puzzles
+                    Load puzzles
                   </button>
                 </div>
               )}
@@ -467,7 +498,7 @@ export function TrainingScreen({
                 <div className="mx-auto max-w-[560px]">
                   <ChessBoard
                     fen={currentPuzzleFen}
-                    orientation={new Chess(currentPuzzle.fen).turn() === 'w' ? 'white' : 'black'}
+                    orientation={currentPuzzle.fen.trim().split(/\s+/)[1] === 'b' ? 'black' : 'white'}
                     theme={boardPalette}
                     interactive={puzzleFeedback !== 'solved'}
                     onMove={(from, to, promo) => handlePuzzleMove(from, to, promo)}
@@ -488,7 +519,7 @@ export function TrainingScreen({
 
                 <p className="text-sm font-semibold text-[var(--color-ivory)]">
                   Find the best continuation for{' '}
-                  {new Chess(currentPuzzleFen).turn() === 'w' ? 'White' : 'Black'}.
+                  {currentPuzzleFen.trim().split(/\s+/)[1] === 'b' ? 'Black' : 'White'}.
                 </p>
 
                 {puzzleFeedback === 'wrong' && (
@@ -522,7 +553,7 @@ export function TrainingScreen({
                   </button>
                   <label className="lr-press inline-flex min-h-[40px] cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--color-parlor-border-strong)] bg-[var(--color-parlor-surface)] px-3 text-xs font-medium text-[var(--color-ivory)] hover:border-[var(--color-brass)]">
                     <Upload className="h-3.5 w-3.5" />
-                    Add pack
+                    Import puzzles
                     <input
                       type="file"
                       accept=".json,application/json"
@@ -579,7 +610,7 @@ export function TrainingScreen({
                     onClick={() => handleImportOpenings(openingPaste, 'pasted-pgn')}
                     className="lr-press rounded-lg border border-[var(--color-parlor-border-strong)] bg-[var(--color-parlor-surface)] px-3.5 py-2 text-xs font-semibold text-[var(--color-ivory)] hover:border-[var(--color-brass)]"
                   >
-                    Validate and load repertoire
+                    Load repertoire
                   </button>
                 </div>
               )}
@@ -613,7 +644,7 @@ export function TrainingScreen({
                   {currentOpening.name}
                 </h2>
                 <p className="font-mono-tabular text-xs text-[var(--color-ivory-muted)]">
-                  Progress: ply {openingPly} / {currentOpening.movesSan.length}
+                  Move {openingPly} / {currentOpening.movesSan.length}
                 </p>
 
                 {openingStatus === 'wrong' && (
@@ -673,7 +704,7 @@ export function TrainingScreen({
           <div className="mx-auto w-full max-w-[560px] min-w-0 lg:col-span-7">
             <ChessBoard
               fen={drillFen}
-              orientation={new Chess(activeDrill.fen).turn() === 'w' ? 'white' : 'black'}
+              orientation={activeDrill.fen.trim().split(/\s+/)[1] === 'b' ? 'black' : 'white'}
               theme={boardPalette}
               interactive={drillStatus === 'playing'}
               lastMoveUci={drillLastMove}

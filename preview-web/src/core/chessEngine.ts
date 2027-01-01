@@ -381,14 +381,19 @@ export function computeCapturedMaterial(fen: string): {
     b: { q: 0, r: 0, b: 0, n: 0, p: 0 },
   };
 
-  const chess = new Chess(fen);
-  const board = chess.board();
-  for (let r = 0; r < 8; r += 1) {
-    for (let f = 0; f < 8; f += 1) {
-      const piece = board[r][f];
-      if (!piece || piece.type === 'k') continue;
-      boardCounts[piece.color][piece.type] += 1;
+  try {
+    const chess = new Chess(fen);
+    const board = chess.board();
+    for (let r = 0; r < 8; r += 1) {
+      for (let f = 0; f < 8; f += 1) {
+        const piece = board[r][f];
+        if (!piece || piece.type === 'k') continue;
+        boardCounts[piece.color][piece.type] += 1;
+      }
     }
+  } catch (err) {
+    console.warn('[chessEngine] Failed to compute captured material from FEN:', err);
+    return { capturedByWhite: [], capturedByBlack: [], advantageWhite: 0 };
   }
 
   const order: Exclude<PieceSymbol, 'k'>[] = ['q', 'r', 'b', 'n', 'p'];

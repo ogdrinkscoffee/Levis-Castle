@@ -12,12 +12,12 @@ import {
   MoreHorizontal,
   Play,
   Puzzle,
-  Scale,
   Settings,
   Sun,
   Trophy,
 } from 'lucide-react';
 import { CastleEmblem } from './components/CastleEmblem';
+import { PieceStyleContext } from './components/ChessPiece';
 import { CommandPalette, type CommandPaletteAction } from './components/CommandPalette';
 import { LicensesModal } from './components/LicensesModal';
 import { MobileBottomSheet } from './components/MobileBottomSheet';
@@ -27,6 +27,7 @@ import { registerBackNavigationBridge } from './adapters/navigationBridge';
 import { soundEngine } from './adapters/sound';
 import { TIME_CONTROL_PRESETS } from './core/parlorData';
 import {
+  PIECE_STYLES,
   defaultWorkspace,
   loadWorkspace,
   saveWorkspace,
@@ -38,13 +39,22 @@ import {
   type PersistedWorkspace,
 } from './core/storage';
 import {
-  THEME_TRIADS,
+  THEME_FAMILIES,
   getThemeTriad,
-  nextThemeMode,
+  getThemeTriadId,
   resolveEffectiveBoardPalette,
+  resolveThemeFamilyAndMode,
+  toggleColorMode,
+  type ColorMode,
+  type ThemeFamily,
 } from './core/themeTriads';
+import {
+  MANAGED_THEME_CSS_VARS,
+  buildOverrideCssVarMap,
+  emptyDualModeOverrides,
+} from './core/themeEditor';
 import { sharedMaia3 } from './engine/maia3WorkerClient';
-import { sharedStockfish, type EngineStatusSnapshot } from './engine/stockfishWorkerClient';
+import { sharedStockfish } from './engine/stockfishWorkerClient';
 import { BoardEditorScreen } from './screens/BoardEditorScreen';
 import { HistoryScreen } from './screens/HistoryScreen';
 import { HomeScreen, type NavRoute } from './screens/HomeScreen';
@@ -97,10 +107,6 @@ export default function App() {
   const [selectedReviewGameId, setSelectedReviewGameId] = useState<string | null>(null);
   const [customAnalyzeFen, setCustomAnalyzeFen] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
-  const [engineSnapshot, setEngineSnapshot] = useState<EngineStatusSnapshot>({
-    status: 'idle',
-    error: null,
-  });
 
   const notify = useCallback((msg: string) => {
     setToast(msg);
@@ -115,18 +121,23 @@ export default function App() {
   // Initial load from IndexedDB/localStorage + warm engine worker
   useEffect(() => {
     let active = true;
-    loadWorkspace().then((loaded) => {
-      if (!active) return;
-      setWorkspace(loaded);
-      setHydrated(true);
-      soundEngine.setEnabled(loaded.settings.soundEnabled);
-    });
+    loadWorkspace()
+      .then((loaded) => {
+        if (!active) return;
+        setWorkspace(loaded);
+        setHydrated(true);
+        soundEngine.setEnabled(loaded.settings.soundEnabled);
+      })
+      .catch((err) => {
+        console.error('[App] Failed to load workspace:', err);
+        if (!active) return;
+        setHydrated(true);
+        notify('Saved workspace could not be loaded; using defaults.');
+      });
 
-    const unsub = sharedStockfish.subscribeStatus((snap) => {
-      setEngineSnapshot(snap);
-    });
-    void sharedStockfish.ensureReady().catch(() => {
-      // Pack Manager reports status
+    void sharedStockfish.ensureReady().catch((err) => {
+      if (err instanceof DOMException && err.name === 'AbortError') return;
+      console.error('[App] Failed to initialize chess engine:', err);
     });
 
     // Check URL parameters for direct start
@@ -135,8 +146,8 @@ export default function App() {
       if (params.get('autostart') === '1' || params.get('route') === 'play') {
         setRoute('play');
       }
-    } catch {
-      // URL params unavailable in sandboxed frame
+    } catch (err) {
+      console.warn('[App] URL parameters unavailable:', err);
     }
 
     // Silently preload and pre-warm Maia-3 once initial UI paint settles.
@@ -170,8 +181,9 @@ export default function App() {
       if (fallbackTimer !== null) {
         window.clearTimeout(fallbackTimer);
       }
-      unsub();
       sharedMaia3.dispose();
+      sharedStockfish.dispose();
+      soundEngine.dispose();
     };
   }, []);
 
@@ -214,12 +226,19 @@ export default function App() {
     return () => window.clearTimeout(timer);
   }, [workspace, hydrated, notify]);
 
-  // Apply Parlor theme and motion dataset attributes to <html>
+  // Apply Parlor theme, mode, and motion dataset attributes to <html>
   useEffect(() => {
     const root = document.documentElement;
-    const triad = getThemeTriad(workspace.settings.theme);
-    root.setAttribute('data-theme', workspace.settings.theme);
-    if (triad.isDark) {
+    const currentFamily =
+      workspace.settings.themeFamily ?? resolveThemeFamilyAndMode(workspace.settings.theme).family;
+    const currentMode =
+      workspace.settings.colorMode ?? (workspace.settings.theme ? resolveThemeFamilyAndMode(workspace.settings.theme).mode : 'dark');
+    const triad = getThemeTriad(currentFamily, currentMode);
+
+    root.setAttribute('data-theme', currentFamily);
+    root.setAttribute('data-mode', currentMode);
+    root.setAttribute('data-theme-variant', triad.id);
+    if (currentMode === 'dark') {
       root.classList.add('dark');
     } else {
       root.classList.remove('dark');
@@ -229,11 +248,62 @@ export default function App() {
       : workspace.settings.animationSpeed;
     root.setAttribute('data-motion', motionAttr);
     root.setAttribute('data-low-battery', workspace.settings.lowBatteryMode ? 'true' : 'false');
+
+    for (const cssVar of MANAGED_THEME_CSS_VARS) {
+      root.style.removeProperty(cssVar);
+    }
+    const isCustomActive = Boolean(workspace.settings.customThemeActive);
+    const overrides = workspace.settings.customThemeOverrides ?? emptyDualModeOverrides();
+    if (isCustomActive) {
+      const overrideVars = buildOverrideCssVarMap(
+        overrides[currentMode],
+        currentMode,
+        triad.chromePreview.bg
+      );
+      for (const [key, value] of Object.entries(overrideVars)) {
+        root.style.setProperty(key, value);
+      }
+    }
+
+    const themeColorMeta = document.querySelector('meta[name="theme-color"]');
+    if (themeColorMeta) {
+      themeColorMeta.setAttribute(
+        'content',
+        isCustomActive
+          ? overrides[currentMode].bg ?? triad.chromePreview.bg
+          : triad.chromePreview.bg
+      );
+    }
   }, [
     workspace.settings.theme,
+    workspace.settings.themeFamily,
+    workspace.settings.colorMode,
+    workspace.settings.customThemeActive,
+    workspace.settings.customThemeOverrides,
     workspace.settings.lowBatteryMode,
     workspace.settings.animationSpeed,
   ]);
+
+  const handleToggleColorMode = useCallback(() => {
+    const currentFamily: ThemeFamily =
+      workspace.settings.themeFamily ?? resolveThemeFamilyAndMode(workspace.settings.theme).family;
+    const currentMode: ColorMode =
+      workspace.settings.colorMode ?? (workspace.settings.theme ? resolveThemeFamilyAndMode(workspace.settings.theme).mode : 'dark');
+    const nextMode: ColorMode = toggleColorMode(currentMode);
+    const nextThemeId = getThemeTriadId(currentFamily, nextMode);
+    const nextTriad = getThemeTriad(currentFamily, nextMode);
+
+    setWorkspace((prev) => ({
+      ...prev,
+      settings: {
+        ...prev.settings,
+        theme: nextThemeId,
+        themeFamily: currentFamily,
+        colorMode: nextMode,
+      },
+    }));
+    notify(`Switched to ${nextTriad.label}`);
+  }, [workspace.settings.theme, workspace.settings.themeFamily, workspace.settings.colorMode, notify]);
 
   // Defensive cleanup: ensure body scroll is never left locked
   useEffect(() => {
@@ -376,7 +446,6 @@ export default function App() {
       { id: 'nav-editor', label: 'Go to Board Editor', group: 'Navigation', onSelect: () => setRoute('editor') },
       { id: 'nav-stats', label: 'Go to Stats', group: 'Navigation', onSelect: () => setRoute('stats') },
       { id: 'nav-settings', label: 'Go to Settings', group: 'Navigation', onSelect: () => setRoute('settings') },
-      { id: 'act-licenses', label: 'About & Notices', group: 'About', onSelect: () => setLicensesOpen(true) },
       {
         id: 'act-flip',
         label: 'Flip chessboard orientation',
@@ -398,31 +467,53 @@ export default function App() {
         },
       },
       {
-        id: 'act-theme-cycle',
-        label: `Cycle Parlor theme (next: ${getThemeTriad(nextThemeMode(workspace.settings.theme)).label})`,
+        id: 'act-mode-toggle',
+        label: `Toggle Dark/Light mode (currently ${
+          (workspace.settings.colorMode ?? (getThemeTriad(workspace.settings.theme).isDark ? 'dark' : 'light')) === 'dark'
+            ? 'Dark'
+            : 'Light'
+        })`,
         group: 'Theme',
         shortcut: 'T',
+        onSelect: handleToggleColorMode,
+      },
+      ...THEME_FAMILIES.map((familyMeta) => ({
+        id: `app-theme-${familyMeta.id}`,
+        label: `Theme: ${familyMeta.label}`,
+        group: 'Theme',
         onSelect: () => {
-          const next = nextThemeMode(workspace.settings.theme);
+          const currentMode: ColorMode =
+            workspace.settings.colorMode ?? (workspace.settings.theme ? resolveThemeFamilyAndMode(workspace.settings.theme).mode : 'dark');
+          const nextThemeId = getThemeTriadId(familyMeta.id, currentMode);
+          const nextTriad = getThemeTriad(familyMeta.id, currentMode);
           setWorkspace((prev) => ({
             ...prev,
-            settings: { ...prev.settings, theme: next },
+            settings: {
+              ...prev.settings,
+              theme: nextThemeId,
+              themeFamily: familyMeta.id,
+              colorMode: currentMode,
+              customThemeActive: false,
+            },
           }));
-          notify(`Switched to ${getThemeTriad(next).label}`);
+          notify(`Switched to ${nextTriad.label}`);
         },
-      },
-      ...THEME_TRIADS.map((triad) => ({
-        id: `app-theme-${triad.id}`,
-        label: `Theme: ${triad.label}`,
+      })),
+      {
+        id: 'app-theme-custom',
+        label: 'Theme: Custom theme',
         group: 'Theme',
         onSelect: () => {
           setWorkspace((prev) => ({
             ...prev,
-            settings: { ...prev.settings, theme: triad.id },
+            settings: {
+              ...prev.settings,
+              customThemeActive: true,
+            },
           }));
-          notify(`Switched to ${triad.label}`);
+          notify('Switched to Custom theme');
         },
-      })),
+      },
       {
         id: 'board-match-theme',
         label: 'Board Palette: Match theme',
@@ -447,6 +538,18 @@ export default function App() {
           notify(`Switched to ${theme.label} board`);
         },
       })),
+      ...PIECE_STYLES.map((style) => ({
+        id: `piece-style-${style.id}`,
+        label: `Piece Style: ${style.label}`,
+        group: 'Board Theme',
+        onSelect: () => {
+          setWorkspace((prev) => ({
+            ...prev,
+            settings: { ...prev.settings, pieceStyle: style.id },
+          }));
+          notify(`Switched to ${style.label} pieces`);
+        },
+      })),
       {
         id: 'act-battery',
         label: `${workspace.settings.lowBatteryMode ? 'Disable' : 'Enable'} Low Battery mode`,
@@ -461,7 +564,7 @@ export default function App() {
           })),
       },
     ],
-    [workspace.settings, zenMode, notify]
+    [workspace.settings, zenMode, notify, handleToggleColorMode]
   );
 
   const reviewableGames: CompletedGameRecord[] = useMemo(() => {
@@ -511,6 +614,7 @@ export default function App() {
   );
 
   return (
+    <PieceStyleContext.Provider value={workspace.settings.pieceStyle ?? 'classic'}>
     <div className="flex min-h-dvh flex-col overflow-x-clip parlor-canvas">
       {/* Single-Row Top Header (Desktop and Mobile <= 52px on mobile) */}
       {!zenMode && (
@@ -606,7 +710,7 @@ export default function App() {
               </div>
             </nav>
 
-            {/* Utility actions: Command Palette, Theme, Notices, Settings */}
+            {/* Utility actions: Command Palette, Theme, Settings */}
             <div className="flex shrink-0 items-center gap-1.5">
               <button
                 type="button"
@@ -621,34 +725,24 @@ export default function App() {
               <button
                 type="button"
                 data-testid="header-theme-cycle"
-                aria-label={`Cycle theme (current: ${getThemeTriad(workspace.settings.theme).label}; next: ${getThemeTriad(nextThemeMode(workspace.settings.theme)).label})`}
-                title={`Theme: ${getThemeTriad(workspace.settings.theme).label}`}
-                onClick={() => {
-                  const next = nextThemeMode(workspace.settings.theme);
-                  setWorkspace((prev) => ({
-                    ...prev,
-                    settings: { ...prev.settings, theme: next },
-                  }));
-                  notify(`Switched to ${getThemeTriad(next).label}`);
-                }}
+                aria-label={
+                  (workspace.settings.colorMode ?? (getThemeTriad(workspace.settings.theme).isDark ? 'dark' : 'light')) === 'dark'
+                    ? 'Switch to Light mode'
+                    : 'Switch to Dark mode'
+                }
+                title={
+                  (workspace.settings.colorMode ?? (getThemeTriad(workspace.settings.theme).isDark ? 'dark' : 'light')) === 'dark'
+                    ? 'Switch to Light mode'
+                    : 'Switch to Dark mode'
+                }
+                onClick={handleToggleColorMode}
                 className="lr-press flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[var(--color-parlor-border-strong)] bg-[var(--color-parlor-surface)] text-[var(--color-ivory)] hover:border-[var(--color-brass)]"
               >
-                {getThemeTriad(workspace.settings.theme).isDark ? (
+                {(workspace.settings.colorMode ?? (getThemeTriad(workspace.settings.theme).isDark ? 'dark' : 'light')) === 'dark' ? (
                   <Sun className="h-4 w-4 shrink-0" aria-hidden="true" />
                 ) : (
                   <Moon className="h-4 w-4 shrink-0" aria-hidden="true" />
                 )}
-              </button>
-
-              <button
-                type="button"
-                data-testid="header-notices-btn"
-                aria-label="About and notices"
-                title="About and notices"
-                onClick={() => setLicensesOpen(true)}
-                className="lr-press flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[var(--color-parlor-border-strong)] bg-[var(--color-parlor-surface)] text-[var(--color-ivory-muted)] hover:border-[var(--color-brass)] hover:text-[var(--color-ivory)]"
-              >
-                <Scale className="h-4 w-4 shrink-0" aria-hidden="true" />
               </button>
 
               <button
@@ -688,7 +782,6 @@ export default function App() {
               setCustomAnalyzeFen(fen);
               setRoute('review');
             }}
-            onOpenLicenses={() => setLicensesOpen(true)}
           />
         )}
 
@@ -724,8 +817,9 @@ export default function App() {
             initialCustomFen={customAnalyzeFen}
             reviewDepth={workspace.settings.stockfishReviewDepth}
             boardPalette={resolveEffectiveBoardPalette(
-              workspace.settings.theme,
-              workspace.settings.boardPalette
+              workspace.settings.themeFamily ?? workspace.settings.theme,
+              workspace.settings.boardPalette,
+              workspace.settings.colorMode
             )}
             appTheme={workspace.settings.theme}
             onSelectGame={(id) => {
@@ -765,8 +859,9 @@ export default function App() {
             visionBest={workspace.visionBest}
             lowBatteryMode={workspace.settings.lowBatteryMode}
             boardPalette={resolveEffectiveBoardPalette(
-              workspace.settings.theme,
-              workspace.settings.boardPalette
+              workspace.settings.themeFamily ?? workspace.settings.theme,
+              workspace.settings.boardPalette,
+              workspace.settings.colorMode
             )}
             onUpdatePuzzles={(puzzles) =>
               setWorkspace((prev) => ({ ...prev, puzzles }))
@@ -785,8 +880,9 @@ export default function App() {
           <StudiesScreen
             studies={workspace.studies}
             boardPalette={resolveEffectiveBoardPalette(
-              workspace.settings.theme,
-              workspace.settings.boardPalette
+              workspace.settings.themeFamily ?? workspace.settings.theme,
+              workspace.settings.boardPalette,
+              workspace.settings.colorMode
             )}
             onUpdateStudies={(studies) =>
               setWorkspace((prev) => ({ ...prev, studies }))
@@ -803,8 +899,9 @@ export default function App() {
         {route === 'editor' && (
           <BoardEditorScreen
             boardPalette={resolveEffectiveBoardPalette(
-              workspace.settings.theme,
-              workspace.settings.boardPalette
+              workspace.settings.themeFamily ?? workspace.settings.theme,
+              workspace.settings.boardPalette,
+              workspace.settings.colorMode
             )}
             appTheme={workspace.settings.theme}
             onPlayFromFen={handlePlayFromFen}
@@ -823,7 +920,6 @@ export default function App() {
         {route === 'settings' && (
           <SettingsScreen
             workspace={workspace}
-            engineStatus={engineSnapshot}
             onUpdateSettings={(settings: AppSettings) => {
               setWorkspace((prev) => ({ ...prev, settings }));
               notify('Settings saved');
@@ -881,7 +977,7 @@ export default function App() {
       {/* Mobile Tools Bottom Sheet */}
       <MobileBottomSheet
         open={mobileToolsOpen}
-        title="Workbench Tools"
+        title="Tools"
         onClose={() => setMobileToolsOpen(false)}
       >
         <div className="grid grid-cols-2 gap-2.5 py-1">
@@ -926,7 +1022,7 @@ export default function App() {
             <History className="h-4 w-4 text-[var(--color-brass-text)]" />
             <div>
               <p className="text-xs font-semibold text-[var(--color-ivory)]">Game Archive</p>
-              <p className="text-[10px] text-[var(--color-ivory-subtle)]">PGN tools</p>
+              <p className="text-[10px] text-[var(--color-ivory-subtle)]">Saved matches</p>
             </div>
           </button>
 
@@ -951,27 +1047,12 @@ export default function App() {
               setMobileToolsOpen(false);
               setRoute('settings');
             }}
-            className="lr-bevel-card lr-press flex items-center gap-2.5 rounded-lg p-3 text-left"
+            className="lr-bevel-card lr-press col-span-2 flex items-center gap-2.5 rounded-lg p-3 text-left"
           >
             <Settings className="h-4 w-4 text-[var(--color-brass-text)]" />
             <div>
               <p className="text-xs font-semibold text-[var(--color-ivory)]">Settings</p>
               <p className="text-[10px] text-[var(--color-ivory-subtle)]">Theme &amp; preferences</p>
-            </div>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              setMobileToolsOpen(false);
-              setLicensesOpen(true);
-            }}
-            className="lr-bevel-card lr-press col-span-2 flex items-center gap-2.5 rounded-lg p-3 text-left"
-          >
-            <Scale className="h-4 w-4 text-[var(--color-brass-text)]" />
-            <div>
-              <p className="text-xs font-semibold text-[var(--color-ivory)]">About &amp; Notices</p>
-              <p className="text-[10px] text-[var(--color-ivory-subtle)]">Credits and licenses</p>
             </div>
           </button>
         </div>
@@ -1000,5 +1081,6 @@ export default function App() {
         </div>
       )}
     </div>
+    </PieceStyleContext.Provider>
   );
 }

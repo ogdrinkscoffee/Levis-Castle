@@ -18,44 +18,44 @@ type LicenseTab = 'summary' | 'gpl3' | 'libraries';
 
 const LIBRARY_NOTICES = [
   {
-    name: 'Maia-3 (CSSLab/maia3 — Chessformer, ICLR 2026)',
+    name: 'Maia-3 (CSSLab/maia3)',
     license: 'AGPL-3.0',
-    scope: 'Human-like chess policy and WDL neural network model weights (5M variant)',
+    scope: 'Human-style chess opponent model',
     copyright: 'Monroe et al. / CSSLab (University of Toronto)',
     source: MAIA3_SOURCE_URL,
   },
   {
-    name: 'bqrio/maia3-onnx',
+    name: 'maia3-onnx',
     license: 'AGPL-3.0',
-    scope: 'Human-style chess model weights export',
+    scope: 'Human-style chess opponent model',
     copyright: 'bqrio & CSSLab',
     source: MAIA3_ONNX_SOURCE_URL,
   },
   {
-    name: 'maia3-js (0.2.0)',
+    name: 'maia3-js',
     license: 'MIT',
-    scope: 'Maia-3 chess model helper and board tokenizer',
+    scope: 'Maia-3 opponent helper library',
     copyright: 'Copyright (c) 2026 Cem Unuvar',
     source: MAIA3_JS_SOURCE_URL,
   },
   {
-    name: 'onnxruntime-web (1.31.1)',
+    name: 'onnxruntime-web',
     license: 'MIT',
-    scope: 'Neural network runtime library',
+    scope: 'Model execution library',
     copyright: 'Microsoft Corporation',
     source: ORT_WEB_SOURCE_URL,
   },
   {
-    name: 'Stockfish 19 Lite (stockfish@19.0.2 / sf_19)',
+    name: 'Stockfish 19',
     license: 'GPL-3.0',
     scope: 'Chess engine',
     copyright: 'Stockfish Developers & Chess.com (nmrugg/stockfish.js)',
     source: STOCKFISH_JS_SOURCE_URL,
   },
   {
-    name: 'Stockfish Upstream Engine Source (sf_19)',
+    name: 'Stockfish',
     license: 'GPL-3.0',
-    scope: 'Official C++ chess engine source code',
+    scope: 'Upstream chess engine source',
     copyright: 'The Stockfish developers',
     source: 'https://github.com/official-stockfish/Stockfish/tree/sf_19',
   },
@@ -67,9 +67,9 @@ const LIBRARY_NOTICES = [
     source: 'https://github.com/facebook/react',
   },
   {
-    name: 'chess.js (1.4.0)',
+    name: 'chess.js',
     license: 'BSD-2-Clause',
-    scope: 'Legal move generation, FEN validation, and PGN utilities',
+    scope: 'Chess rules and move validation',
     copyright: 'Jeff Hlywa',
     source: 'https://github.com/jhlywa/chess.js',
   },
@@ -232,7 +232,7 @@ export function LicensesModal({ open, onClose }: LicensesModalProps) {
                     rel="noopener noreferrer"
                     className="inline-flex items-center gap-1 text-[var(--color-brass-text)] underline underline-offset-2"
                   >
-                    stockfish.js source <ExternalLink className="h-3 w-3" />
+                    Web build source <ExternalLink className="h-3 w-3" />
                   </a>
                   <a
                     href="https://github.com/official-stockfish/Stockfish/tree/sf_19"
@@ -240,7 +240,7 @@ export function LicensesModal({ open, onClose }: LicensesModalProps) {
                     rel="noopener noreferrer"
                     className="inline-flex items-center gap-1 text-[var(--color-brass-text)] underline underline-offset-2"
                   >
-                    Official Stockfish sf_19 <ExternalLink className="h-3 w-3" />
+                    Official Stockfish source <ExternalLink className="h-3 w-3" />
                   </a>
                 </div>
               </section>
@@ -261,7 +261,7 @@ export function LicensesModal({ open, onClose }: LicensesModalProps) {
                     rel="noopener noreferrer"
                     className="inline-flex items-center gap-1 text-[var(--color-brass-text)] underline underline-offset-2"
                   >
-                    CSSLab/maia3 <ExternalLink className="h-3 w-3" />
+                    Maia-3 source <ExternalLink className="h-3 w-3" />
                   </a>
                   <a
                     href={MAIA3_ONNX_SOURCE_URL}
@@ -269,7 +269,7 @@ export function LicensesModal({ open, onClose }: LicensesModalProps) {
                     rel="noopener noreferrer"
                     className="inline-flex items-center gap-1 text-[var(--color-brass-text)] underline underline-offset-2"
                   >
-                    bqrio/maia3-onnx <ExternalLink className="h-3 w-3" />
+                    Model source <ExternalLink className="h-3 w-3" />
                   </a>
                   <a
                     href={MAIA3_JS_SOURCE_URL}
@@ -277,7 +277,7 @@ export function LicensesModal({ open, onClose }: LicensesModalProps) {
                     rel="noopener noreferrer"
                     className="inline-flex items-center gap-1 text-[var(--color-brass-text)] underline underline-offset-2"
                   >
-                    maia3-js (MIT) <ExternalLink className="h-3 w-3" />
+                    Helper library <ExternalLink className="h-3 w-3" />
                   </a>
                   <a
                     href={ORT_WEB_SOURCE_URL}
@@ -285,7 +285,7 @@ export function LicensesModal({ open, onClose }: LicensesModalProps) {
                     rel="noopener noreferrer"
                     className="inline-flex items-center gap-1 text-[var(--color-brass-text)] underline underline-offset-2"
                   >
-                    onnxruntime-web (MIT) <ExternalLink className="h-3 w-3" />
+                    Execution library <ExternalLink className="h-3 w-3" />
                   </a>
                 </div>
               </section>
@@ -296,7 +296,7 @@ export function LicensesModal({ open, onClose }: LicensesModalProps) {
             <div className="space-y-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <p className="text-[11px] text-[var(--color-ivory-subtle)]">
-                  GNU General Public License Version 3 applies to Stockfish 19 Lite
+                  GNU General Public License Version 3 applies to Stockfish 19
                 </p>
                 <a
                   href="/licenses/GPL-3.0.txt"
@@ -304,7 +304,7 @@ export function LicensesModal({ open, onClose }: LicensesModalProps) {
                   rel="noopener noreferrer"
                   className="inline-flex items-center gap-1 text-[11px] text-[var(--color-brass-text)] underline"
                 >
-                  Open /licenses/GPL-3.0.txt <ExternalLink className="h-3 w-3" />
+                  Open full license text <ExternalLink className="h-3 w-3" />
                 </a>
               </div>
               {gplLoading && <p className="py-6 text-center">Loading GPL-3.0 license text…</p>}
@@ -342,7 +342,7 @@ export function LicensesModal({ open, onClose }: LicensesModalProps) {
                     rel="noopener noreferrer"
                     className="mt-1 inline-flex items-center gap-1 text-[11px] text-[var(--color-brass-text)] underline underline-offset-2"
                   >
-                    {lib.source} <ExternalLink className="h-3 w-3" />
+                    View source <ExternalLink className="h-3 w-3" />
                   </a>
                 </div>
               ))}

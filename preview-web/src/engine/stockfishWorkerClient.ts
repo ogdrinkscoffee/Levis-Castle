@@ -71,7 +71,8 @@ function uciLineToSan(fen: string, pvUci: string[], maxPlies = 6): string[] {
       });
       result.push(mv.san);
     }
-  } catch {
+  } catch (err) {
+    console.warn('[stockfishClient] Stopped converting PV line to SAN:', err);
     return result;
   }
   return result;
@@ -102,6 +103,8 @@ class StockfishWorkerClient {
   private initPromise: Promise<void> | null = null;
   private queue: Promise<void> = Promise.resolve();
   private activeAbortController: AbortController | null = null;
+  private lifecycleGeneration = 0;
+  private pendingWaiters = new Set<(err: Error) => void>();
 
   private emitStatus(status: EngineStatus, error: string | null = null): void {
     this.status = status;
@@ -143,6 +146,7 @@ class StockfishWorkerClient {
       let settled = false;
       const cleanup = () => {
         this.lineListeners.delete(onLine);
+        this.pendingWaiters.delete(onDispose);
         clearTimeout(timer);
         signal?.removeEventListener('abort', onAbort);
       };
@@ -156,14 +160,21 @@ class StockfishWorkerClient {
         }
       };
 
+      const onDispose = (err: Error) => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        reject(err);
+      };
+
       const onAbort = () => {
         if (settled) return;
         settled = true;
         cleanup();
         try {
           this.worker?.postMessage('stop');
-        } catch {
-          // Worker already disposed
+        } catch (err) {
+          console.warn('[stockfishClient] Stop on abort skipped:', err);
         }
         reject(new DOMException('Engine search aborted', 'AbortError'));
       };
@@ -174,12 +185,13 @@ class StockfishWorkerClient {
         cleanup();
         try {
           this.worker?.postMessage('stop');
-        } catch {
-          // Worker already disposed
+        } catch (err) {
+          console.warn('[stockfishClient] Stop on timeout skipped:', err);
         }
         reject(new Error('Stockfish engine timed out waiting for a reply.'));
       }, timeoutMs);
 
+      this.pendingWaiters.add(onDispose);
       this.lineListeners.add(onLine);
       signal?.addEventListener('abort', onAbort, { once: true });
     });
@@ -193,9 +205,11 @@ class StockfishWorkerClient {
       return this.initPromise;
     }
 
+    const gen = this.lifecycleGeneration;
     this.emitStatus('initializing', null);
 
-    this.initPromise = (async () => {
+    let pendingInit: Promise<void> | null = null;
+    pendingInit = (async () => {
       try {
         if (typeof Worker === 'undefined') {
           throw new Error('Web Workers are unavailable in this browser.');
@@ -206,6 +220,10 @@ class StockfishWorkerClient {
           encodeURIComponent('/engine/stockfish-19-lite-single.wasm');
 
         const worker = new Worker(workerUrl);
+        if (gen !== this.lifecycleGeneration) {
+          worker.terminate();
+          throw new DOMException('Stockfish worker disposed', 'AbortError');
+        }
         this.worker = worker;
 
         worker.onmessage = (event: MessageEvent<unknown>) => {
@@ -220,6 +238,7 @@ class StockfishWorkerClient {
         };
 
         worker.onerror = (event: ErrorEvent) => {
+          if (gen !== this.lifecycleGeneration) return;
           const msg = event.message || 'Stockfish worker failed to load.';
           this.emitStatus('error', msg);
         };
@@ -228,21 +247,35 @@ class StockfishWorkerClient {
         this.postCommand('uci');
         await uciPromise;
 
+        if (gen !== this.lifecycleGeneration) {
+          throw new DOMException('Stockfish worker disposed', 'AbortError');
+        }
+
         const readyPromise = this.waitForLine((l) => l === 'readyok', 15_000);
         this.postCommand('isready');
         await readyPromise;
 
+        if (gen !== this.lifecycleGeneration) {
+          throw new DOMException('Stockfish worker disposed', 'AbortError');
+        }
+
         this.emitStatus('ready', null);
       } catch (err) {
+        if (gen !== this.lifecycleGeneration || (err instanceof DOMException && err.name === 'AbortError')) {
+          throw err instanceof Error ? err : new DOMException('Stockfish worker disposed', 'AbortError');
+        }
         const message = err instanceof Error ? err.message : 'Could not start Stockfish 19.';
         this.dispose();
         this.emitStatus('error', message);
         throw new Error(message);
       } finally {
-        this.initPromise = null;
+        if (this.initPromise === pendingInit) {
+          this.initPromise = null;
+        }
       }
     })();
 
+    this.initPromise = pendingInit;
     return this.initPromise;
   }
 
@@ -260,8 +293,8 @@ class StockfishWorkerClient {
     this.activeAbortController = null;
     try {
       this.worker?.postMessage('stop');
-    } catch {
-      // Worker not active
+    } catch (err) {
+      console.warn('[stockfishClient] Failed stopping active search:', err);
     }
   }
 
@@ -535,7 +568,13 @@ class StockfishWorkerClient {
   }
 
   dispose(): void {
+    this.lifecycleGeneration += 1;
     this.stopCurrentSearch();
+    const err = new DOMException('Stockfish worker disposed', 'AbortError');
+    for (const rejectWaiter of Array.from(this.pendingWaiters)) {
+      rejectWaiter(err);
+    }
+    this.pendingWaiters.clear();
     if (this.worker) {
       this.worker.terminate();
       this.worker = null;

@@ -34,13 +34,28 @@ import {
 import { formatClockMs } from '../core/parlorData';
 import type { ActiveGameRecord, AppSettings } from '../core/storage';
 
+import { sharedMaia3, type Maia3Snapshot } from '../engine/maia3WorkerClient';
+import { sharedStockfish } from '../engine/stockfishWorkerClient';
+
 export interface BoardMoveAttempt {
   from: Square;
   to: Square;
   promotion?: PieceSymbol;
 }
-import { sharedMaia3, type Maia3Snapshot } from '../engine/maia3WorkerClient';
-import { sharedStockfish } from '../engine/stockfishWorkerClient';
+
+function safeChessTurn(fen: string): Color {
+  const side = fen.trim().split(/\s+/)[1];
+  return side === 'b' ? 'b' : 'w';
+}
+
+function createSafeChess(fen: string): Chess | null {
+  try {
+    return new Chess(fen);
+  } catch (err) {
+    console.warn('[PlayScreen] Invalid FEN encountered:', err);
+    return null;
+  }
+}
 
 export interface PlayScreenProps {
   game: ActiveGameRecord | null;
@@ -109,13 +124,18 @@ export function PlayScreen({
         claimableDraw: null as string | null,
       };
     }
-    const c = new Chess(game.initialFen);
+    const c = createSafeChess(game.initialFen) ?? new Chess();
     const counts = new Map<string, number>();
     counts.set(canonicalPositionKey(c.fen()), 1);
     for (const m of game.moves) {
-      c.move({ from: m.from, to: m.to, promotion: m.promotion });
-      const key = canonicalPositionKey(c.fen());
-      counts.set(key, (counts.get(key) ?? 0) + 1);
+      try {
+        c.move({ from: m.from, to: m.to, promotion: m.promotion });
+        const key = canonicalPositionKey(c.fen());
+        counts.set(key, (counts.get(key) ?? 0) + 1);
+      } catch (err) {
+        console.warn('[PlayScreen] Failed replaying move history entry:', m.san, err);
+        break;
+      }
     }
     const claim = claimableDrawReason(c, counts);
     return {
@@ -142,6 +162,7 @@ export function PlayScreen({
   // Live EvalBar worker update when enabled
   useEffect(() => {
     if (!showLiveEval || !game || game.outcome.status !== 'ongoing') {
+      setLiveEvalScore(null);
       return;
     }
     const controller = new AbortController();
@@ -149,15 +170,17 @@ export function PlayScreen({
       .evaluatePositionMultiPv(game.currentFen, 10, controller.signal, 1)
       .then((res) => {
         if (controller.signal.aborted) return;
-        const turn = new Chess(game.currentFen).turn();
+        const turn = safeChessTurn(game.currentFen);
         const sign = turn === 'w' ? 1 : -1;
         setLiveEvalScore({
           whiteCp: res.pv1ScoreCp * sign,
           whiteMate: res.pv1MateIn !== null ? res.pv1MateIn * sign : null,
         });
       })
-      .catch(() => {
-        // Canceled or quiet fail
+      .catch((err) => {
+        if (!controller.signal.aborted) {
+          console.warn('[PlayScreen] Live evaluation failed:', err);
+        }
       });
     return () => controller.abort();
   }, [showLiveEval, game?.currentFen, game?.outcome.status]);
@@ -167,7 +190,8 @@ export function PlayScreen({
     attempt: BoardMoveAttempt
   ): ActiveGameRecord | null => {
     if (sourceGame.outcome.status !== 'ongoing') return null;
-    const c = new Chess(sourceGame.currentFen);
+    const c = createSafeChess(sourceGame.currentFen);
+    if (!c) return null;
     let moved;
     try {
       moved = c.move({
@@ -180,12 +204,17 @@ export function PlayScreen({
     }
 
     const counts = new Map<string, number>();
-    const replay = new Chess(sourceGame.initialFen);
+    const replay = createSafeChess(sourceGame.initialFen) ?? new Chess();
     counts.set(canonicalPositionKey(replay.fen()), 1);
     for (const prev of sourceGame.moves) {
-      replay.move({ from: prev.from, to: prev.to, promotion: prev.promotion });
-      const k = canonicalPositionKey(replay.fen());
-      counts.set(k, (counts.get(k) ?? 0) + 1);
+      try {
+        replay.move({ from: prev.from, to: prev.to, promotion: prev.promotion });
+        const k = canonicalPositionKey(replay.fen());
+        counts.set(k, (counts.get(k) ?? 0) + 1);
+      } catch (err) {
+        console.warn('[PlayScreen] Failed replaying move for repetition count:', prev.san, err);
+        break;
+      }
     }
     const nextKey = canonicalPositionKey(c.fen());
     counts.set(nextKey, (counts.get(nextKey) ?? 0) + 1);
@@ -264,7 +293,7 @@ export function PlayScreen({
       setEngineThinking(false);
       return;
     }
-    const turn = new Chess(game.currentFen).turn();
+    const turn = safeChessTurn(game.currentFen);
     if (turn === game.playerColor) {
       // Execute queued premove if valid
       if (premove) {
@@ -377,7 +406,8 @@ export function PlayScreen({
       const latest = gameRef.current;
       if (!latest || latest.outcome.status !== 'ongoing') return;
 
-      const c = new Chess(latest.currentFen);
+      const c = createSafeChess(latest.currentFen);
+      if (!c) return;
       const activeSide = c.turn();
       const currentMs = activeSide === 'w' ? latest.whiteMs : latest.blackMs;
       const nextMs = Math.max(0, currentMs - delta);
@@ -486,18 +516,30 @@ export function PlayScreen({
   const handleSanSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setSanError(null);
-    if (!interactive) return;
+    const trimmed = sanInput.trim();
+    if (!trimmed) {
+      setSanError('Enter a move in SAN format such as e4 or Nf3.');
+      return;
+    }
+    if (!interactive) {
+      setSanError('Return to the live move before entering a move.');
+      return;
+    }
     try {
       const probe = new Chess(game.currentFen);
-      const parsed = probe.move(sanInput.trim());
-      handlePlayerMove({
+      const parsed = probe.move(trimmed);
+      const applied = handlePlayerMove({
         from: parsed.from,
         to: parsed.to,
         promotion: parsed.promotion,
       });
+      if (!applied) {
+        setSanError('Could not play that move right now.');
+        return;
+      }
       setSanInput('');
     } catch {
-      setSanError(`"${sanInput.trim()}" is not a legal move in this position.`);
+      setSanError(`"${trimmed}" is not a legal move in this position.`);
     }
   };
 
@@ -510,9 +552,14 @@ export function PlayScreen({
         ? 2
         : 1;
     const remainingMoves = game.moves.slice(0, game.moves.length - popCount);
-    const replay = new Chess(game.initialFen);
+    const replay = createSafeChess(game.initialFen) ?? new Chess();
     for (const m of remainingMoves) {
-      replay.move({ from: m.from, to: m.to, promotion: m.promotion });
+      try {
+        replay.move({ from: m.from, to: m.to, promotion: m.promotion });
+      } catch (err) {
+        console.warn('[PlayScreen] Failed replaying move during undo:', m.san, err);
+        break;
+      }
     }
     setScrubPly(null);
     setPremove(null);
@@ -578,16 +625,18 @@ export function PlayScreen({
     const a = document.createElement('a');
     a.href = url;
     a.download = `levis-castle-${game.id}.pgn`;
+    a.rel = 'noopener';
     document.body.appendChild(a);
     a.click();
     a.remove();
-    URL.revokeObjectURL(url);
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
     onNotify('PGN exported');
   };
 
   const effectiveBoardPalette = resolveEffectiveBoardPalette(
-    settings.theme,
-    settings.boardPalette
+    settings.themeFamily ?? settings.theme,
+    settings.boardPalette,
+    settings.colorMode
   );
 
   const handleExportPng = async () => {
@@ -601,6 +650,7 @@ export function PlayScreen({
       lastMoveUci: displayedLastMoveUci,
     });
     if (success) onNotify('Position image exported');
+    else onNotify("Couldn't export position image.");
   };
 
   const movePairs: Array<{ moveNumber: number; w?: PlayedMoveRecord; b?: PlayedMoveRecord }> = [];
@@ -907,7 +957,7 @@ export function PlayScreen({
                   </button>
                 </div>
                 {sanError && (
-                  <p className="text-xs text-[var(--color-crimson-accent)]">{sanError}</p>
+                  <p role="alert" className="text-xs text-[var(--color-crimson-accent)]">{sanError}</p>
                 )}
               </form>
             </div>

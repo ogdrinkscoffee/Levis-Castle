@@ -88,7 +88,7 @@ export function StatsScreen({
             />
             <div
               style={{ width: `${(blackWins / totalDecisive) * 100}%` }}
-              className="bg-[#3d342d] ring-1 ring-inset ring-white/15 transition-all"
+              className="bg-[var(--color-parlor-elevated)] ring-1 ring-inset ring-[var(--color-parlor-border-strong)] transition-all"
               title={`Black wins: ${blackWins}`}
             />
           </div>

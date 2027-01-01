@@ -258,6 +258,7 @@ export function EloArcGauge({
   return (
     <div
       data-testid="elo-arc-gauge"
+      data-engine={engineLabel}
       data-ratio={ratio.toFixed(2)}
       className={`relative flex shrink-0 flex-col items-center justify-center ${
         compact ? 'h-[60px] w-[76px]' : 'h-[76px] w-[96px] sm:h-[88px] sm:w-[112px]'
@@ -272,7 +273,7 @@ export function EloArcGauge({
           <linearGradient id={gradId} x1="0%" y1="100%" x2="100%" y2="0%">
             <stop offset="0%" stopColor="var(--color-brass)" stopOpacity="0.65" />
             <stop offset="65%" stopColor="var(--color-brass-text)" stopOpacity="1" />
-            <stop offset="100%" stopColor="#f2d68a" stopOpacity="1" />
+            <stop offset="100%" stopColor="var(--color-brass-hover)" stopOpacity="1" />
           </linearGradient>
         </defs>
 

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Chess, DEFAULT_POSITION } from 'chess.js';
+import { DEFAULT_POSITION } from 'chess.js';
 import {
   BookMarked,
   Download,
@@ -8,6 +8,7 @@ import {
   Plus,
   Trash2,
 } from 'lucide-react';
+import { parseFenStrict } from '../core/chessEngine';
 import { ChessBoard } from '../components/ChessBoard';
 import {
   addStudyChapter,
@@ -114,15 +115,14 @@ export function StudiesScreen({
     setFormError(null);
     if (!activeStudy) return;
     const rawFen = newChapterFen.trim() || DEFAULT_POSITION;
-    try {
-      new Chess(rawFen);
-    } catch {
-      setFormError('That FEN position is not valid. Check piece ranks and side to move.');
+    const fenCheck = parseFenStrict(rawFen);
+    if (!fenCheck.ok) {
+      setFormError(`${fenCheck.error.message} ${fenCheck.error.fixHint}`);
       return;
     }
     const updatedStudy = addStudyChapter(activeStudy, {
       title: newChapterTitle.trim() || `Chapter ${activeStudy.chapters.length + 1}`,
-      fen: rawFen,
+      fen: fenCheck.value.fen(),
     });
     const added = updatedStudy.chapters[updatedStudy.chapters.length - 1];
     onUpdateStudies(studies.map((s) => (s.id === activeStudy.id ? updatedStudy : s)));
@@ -366,14 +366,9 @@ export function StudiesScreen({
                   />
                 </div>
                 <div className="lr-bevel-card flex min-w-0 flex-col gap-3 rounded-xl p-4 md:col-span-5">
-                  <div>
-                    <h2 className="font-display text-lg font-bold text-[var(--color-ivory)]">
-                      {activeChapter.title}
-                    </h2>
-                    <p className="font-mono-tabular mt-1 break-all text-[11px] text-[var(--color-ivory-subtle)]">
-                      {activeChapter.fen}
-                    </p>
-                  </div>
+                  <h2 className="font-display text-lg font-bold text-[var(--color-ivory)]">
+                    {activeChapter.title}
+                  </h2>
 
                   <label className="flex flex-col gap-1.5 text-xs font-semibold text-[var(--color-ivory)]">
                     Chapter notes

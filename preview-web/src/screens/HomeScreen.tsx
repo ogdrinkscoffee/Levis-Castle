@@ -47,7 +47,6 @@ export interface HomeScreenProps {
   onResumeActive: () => void;
   onNavigate: (route: NavRoute) => void;
   onAnalyzeFen: (fen: string) => void;
-  onOpenLicenses?: () => void;
 }
 
 interface ClassicOpeningDef {
@@ -167,14 +166,14 @@ export function HomeScreen({
   onResumeActive,
   onNavigate,
   onAnalyzeFen,
-  onOpenLicenses,
 }: HomeScreenProps) {
   const active: ActiveGameRecord | null = workspace.activeGame;
   const streakNow = effectiveStreak(workspace.puzzles.streak, localEpochDay());
   const streakUnit = streakNow === 1 ? 'day' : 'days';
   const boardPalette = resolveEffectiveBoardPalette(
-    workspace.settings.theme,
-    workspace.settings.boardPalette
+    workspace.settings.themeFamily ?? workspace.settings.theme,
+    workspace.settings.boardPalette,
+    workspace.settings.colorMode
   );
 
   const [openingId, setOpeningId] = useState<string>(CLASSIC_OPENINGS[0].id);
@@ -298,7 +297,7 @@ export function HomeScreen({
             <p className="text-2xl font-bold leading-none text-[var(--color-ivory)] sm:text-[26px]">
               <CountUpNumber value={Math.round(workspace.puzzles.rating.rating)} animateFromZero />
             </p>
-            <p className="mt-1.5 text-[11px] text-[var(--color-ivory-subtle)]">Baseline 1500</p>
+            <p className="mt-1.5 text-[11px] text-[var(--color-ivory-subtle)]">Current rating</p>
           </div>
         </TiltHardwareCard>
 
@@ -347,7 +346,7 @@ export function HomeScreen({
             <p className="text-2xl font-bold leading-none text-[var(--color-ivory)] sm:text-[26px]">
               <CountUpNumber value={workspace.openings.lines.length} />
             </p>
-            <p className="mt-1.5 text-[11px] text-[var(--color-ivory-subtle)]">Imported lines</p>
+            <p className="mt-1.5 text-[11px] text-[var(--color-ivory-subtle)]">Saved lines</p>
           </div>
         </TiltHardwareCard>
       </section>
@@ -436,7 +435,6 @@ export function HomeScreen({
               onChange={onChangePickerPrefs}
               onStartEngineGame={handleStartEngine}
               onStartPassAndPlay={handleStartPassAndPlay}
-              onOpenPackManager={() => onNavigate('settings')}
             />
           </section>
         </div>
@@ -563,7 +561,7 @@ export function HomeScreen({
                 </div>
 
                 <span className="font-mono-tabular text-[11px] font-medium text-[var(--color-ivory-subtle)]">
-                  Ply {clampedPly} / {currentPositions.length - 1}
+                  Move {clampedPly} / {currentPositions.length - 1}
                 </span>
               </div>
             </div>

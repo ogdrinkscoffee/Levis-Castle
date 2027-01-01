@@ -380,7 +380,7 @@ export function parsePuzzlePackFile(
   sourceName: string
 ): { items: ImportedPuzzle[]; rejectedCount: number; error?: string } {
   if (new TextEncoder().encode(raw).length > MAX_PGN_BYTES) {
-    return { items: [], rejectedCount: 0, error: 'Puzzle file exceeds the 5 MB limit.' };
+    return { items: [], rejectedCount: 0, error: 'This file is too large (max 5 MB).' };
   }
 
   const trimmed = raw.trim();
@@ -454,19 +454,19 @@ export function parsePuzzlePackFile(
         return {
           items: [],
           rejectedCount,
-          error: 'No valid chess puzzles were found in this JSON file (expected { fen, moves, rating }).',
+          error: 'No valid puzzles were found in this file.',
         };
       }
       return { items, rejectedCount };
     } catch {
-      return { items: [], rejectedCount: 0, error: 'Could not parse JSON puzzle pack.' };
+      return { items: [], rejectedCount: 0, error: 'Could not read that puzzle file.' };
     }
   }
 
   return {
     items: [],
     rejectedCount: 0,
-    error: 'Upload a JSON puzzle pack containing { id, fen, moves, rating } objects.',
+    error: 'Upload a valid JSON puzzle file.',
   };
 }
 
@@ -475,11 +475,11 @@ export function parseOpeningPackFile(
   sourceName: string
 ): { items: ImportedOpeningLine[]; rejectedCount: number; error?: string } {
   if (new TextEncoder().encode(raw).length > MAX_PGN_BYTES) {
-    return { items: [], rejectedCount: 0, error: 'Opening pack exceeds the 5 MB limit.' };
+    return { items: [], rejectedCount: 0, error: 'This file is too large (max 5 MB).' };
   }
   const trimmed = raw.trim();
   if (!trimmed) {
-    return { items: [], rejectedCount: 0, error: 'Opening pack file is empty.' };
+    return { items: [], rejectedCount: 0, error: 'This opening file is empty.' };
   }
 
   if (trimmed.startsWith('[') && !trimmed.startsWith('[Event ') && !trimmed.startsWith('[ECO ')) {
@@ -532,7 +532,7 @@ export function parseOpeningPackFile(
       }
       return { items, rejectedCount };
     } catch {
-      return { items: [], rejectedCount: 0, error: 'Malformed JSON in opening pack.' };
+      return { items: [], rejectedCount: 0, error: 'Could not read that opening file.' };
     }
   }
 

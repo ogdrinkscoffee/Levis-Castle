@@ -86,11 +86,16 @@ export function HistoryScreen({
     e.target.value = '';
     if (!file) return;
     if (file.size > 5 * 1024 * 1024) {
-      setImportError('Selected PGN file exceeds the 5 MB safety limit.');
+      setImportError('This file is too large (max 5 MB).');
       return;
     }
-    const text = await file.text();
-    importRawPgnText(text);
+    try {
+      const text = await file.text();
+      importRawPgnText(text);
+    } catch (err) {
+      console.warn('[HistoryScreen] Failed to read uploaded PGN file:', err);
+      setImportError('Could not read that PGN file. Check file permissions and try again.');
+    }
   };
 
   const handleDownloadGamePgn = (g: CompletedGameRecord) => {
@@ -116,10 +121,11 @@ export function HistoryScreen({
     const a = document.createElement('a');
     a.href = url;
     a.download = `levis-castle-${g.id}.pgn`;
+    a.rel = 'noopener';
     document.body.appendChild(a);
     a.click();
     a.remove();
-    URL.revokeObjectURL(url);
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
     onNotify('PGN exported');
   };
 
@@ -172,7 +178,7 @@ export function HistoryScreen({
             onClick={() => importRawPgnText(pgnInput)}
             className="lr-press min-h-[40px] rounded-lg bg-[var(--color-brass)] px-4 text-xs font-semibold text-[var(--color-brass-ink)] hover:bg-[var(--color-brass-hover)] disabled:opacity-40"
           >
-            Validate and save PGN
+            Import PGN
           </button>
         </div>
       </section>
@@ -222,7 +228,7 @@ export function HistoryScreen({
                     </span>
                   </div>
                   <p className="font-mono-tabular mt-1 text-[11px] text-[var(--color-ivory-subtle)]">
-                    {g.moves.length} plies · {g.timeControl.label} · {new Date(g.updatedAtIso).toLocaleDateString()}
+                    {g.moves.length} moves · {g.timeControl.label} · {new Date(g.updatedAtIso).toLocaleDateString()}
                     {g.review ? ` · Accuracy W ${g.review.whiteAccuracy}% / B ${g.review.blackAccuracy}%` : ''}
                   </p>
                 </div>

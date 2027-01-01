@@ -14,7 +14,8 @@ export function registerBackNavigationBridge(onBack: () => boolean): () => void 
   const invoke = (): boolean => {
     try {
       return latestHandler();
-    } catch {
+    } catch (err) {
+      console.error('[navigationBridge] Back navigation handler threw:', err);
       return false;
     }
   };
@@ -33,8 +34,8 @@ export function registerBackNavigationBridge(onBack: () => boolean): () => void 
     if (consumed) {
       try {
         window.history.pushState({ levisCastleSentinel: true }, '', window.location.href);
-      } catch {
-        // Ignore restricted history state updates in sandboxed contexts.
+      } catch (err) {
+        console.warn('[navigationBridge] History pushState restricted on popstate:', err);
       }
     }
   };
@@ -44,8 +45,8 @@ export function registerBackNavigationBridge(onBack: () => boolean): () => void 
     if (!currentState?.levisCastleSentinel) {
       window.history.pushState({ levisCastleSentinel: true }, '', window.location.href);
     }
-  } catch {
-    // Ignore history API restrictions in embedded frames.
+  } catch (err) {
+    console.warn('[navigationBridge] History API unavailable:', err);
   }
 
   window.addEventListener('levis-castle:hardware-back', handleCustomBack);
