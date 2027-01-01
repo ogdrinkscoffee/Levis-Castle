@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { DEFAULT_POSITION, type Color, type PieceSymbol, type Square } from 'chess.js';
-import { BarChart3, CheckCircle2, Copy, Eraser, Play, RotateCcw, ShieldAlert } from 'lucide-react';
+import { BarChart3, BookMarked, CheckCircle2, Copy, Eraser, Play, RotateCcw, ShieldAlert } from 'lucide-react';
+import type { BookmarkDraft } from '../components/BookmarkStudyModal';
 import { ChessBoard } from '../components/ChessBoard';
 import { ChessPiece } from '../components/ChessPiece';
 import { parseFenStrict } from '../core/chessEngine';
@@ -76,6 +77,7 @@ export interface BoardEditorScreenProps {
   appTheme?: ThemeMode;
   onPlayFromFen: (fen: string) => void;
   onAnalyzeFen: (fen: string) => void;
+  onSaveToStudy?: (draft: BookmarkDraft) => void;
   onNotify: (msg: string) => void;
 }
 
@@ -84,6 +86,7 @@ export function BoardEditorScreen({
   appTheme = 'dark',
   onPlayFromFen,
   onAnalyzeFen,
+  onSaveToStudy,
   onNotify,
 }: BoardEditorScreenProps) {
   const [fenText, setFenText] = useState(DEFAULT_POSITION);
@@ -374,6 +377,26 @@ export function BoardEditorScreen({
               <BarChart3 className="h-4 w-4" />
               Analyze in Review
             </button>
+            {onSaveToStudy && (
+              <button
+                type="button"
+                disabled={!validation.ok}
+                onClick={() => {
+                  if (validation.ok) {
+                    onSaveToStudy({
+                      title: 'Board Editor position',
+                      fen: validation.value.fen(),
+                      notes: '',
+                      tags: ['editor'],
+                    });
+                  }
+                }}
+                className="lr-press inline-flex min-h-[42px] items-center justify-center gap-2 rounded-lg border border-[var(--color-parlor-border)] bg-[var(--color-parlor-bg)] px-4 text-xs font-medium text-[var(--color-ivory-muted)] hover:border-[var(--color-brass)] hover:text-[var(--color-ivory)] disabled:opacity-40"
+              >
+                <BookMarked className="h-4 w-4" />
+                Bookmark to Study
+              </button>
+            )}
           </div>
         </aside>
       </div>

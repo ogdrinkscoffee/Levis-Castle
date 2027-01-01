@@ -46,20 +46,29 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ## 3. Chess Piece Art & Parlor Visual Assets
 
-- **Crescent-Finial Staunton Pieces (`assets/pieces/crescent-staunton/`, `preview-web/src/components/ChessPiece.tsx`, `apps/android/app/src/main/res/drawable/ic_piece_*.xml`):**
+The web application ships **6 active piece styles** (`classic`, `royal`, `chessnut`, `kosal`, `fantasy`, `spatial`), surfaced in **Settings → About & Notices (`Overview | GPL-3.0 | Third-party`)**:
+
+- **Classic (`classic`) — Crescent-Finial Staunton Pieces (`assets/pieces/crescent-staunton/`, `preview-web/public/pieces/crescent-staunton/`, `preview-web/src/components/ChessPiece.tsx`, `apps/android/app/src/main/res/drawable/ic_piece_*.xml`):**
   - Derived from the **cburnett** SVG chess piece set (`lichess-org/lila`, `https://github.com/lichess-org/lila`) with custom crescent-moon King finials.
   - Upstream License: `GPL-2.0-or-later` / `CC-BY-SA-4.0` (copyright Colin M.L. Burnett & Lichess contributors).
+- **Royal (`royal`) — Original Parlor Piece Set (`preview-web/src/components/ChessPiece.tsx`):**
+  - Original inline SVG piece set created for Levi's Castle with crescent-finial Kings.
+  - License: `AGPL-3.0-or-later` (Levi's Castle project license).
 - **Commercial-Safe Permissive & Attribution Piece Sets (`preview-web/public/pieces/`, normalized in `preview-web/src/components/externalPieceSets.ts`):**
   > *Note:* This repository configures Vite's `publicDir` as `preview-web/public`, so the active `public/pieces/` static assets live at `preview-web/public/pieces/` (served at `/pieces/<set>/`).
 
   | Piece Set | Path | Author & Source | License |
   | :--- | :--- | :--- | :--- |
-  | Chessnut | `preview-web/public/pieces/chessnut/` (`public/pieces/chessnut/` in build output) | Alexis Luengas (`https://github.com/LexLuengas/chessnut-pieces`, commit `2b8eaf1`) | Apache 2.0 (`preview-web/public/pieces/chessnut/LICENSE.txt`) |
-  | Kosal | `preview-web/public/pieces/kosal/` (`public/pieces/kosal/` in build output) | Kosal Sen / Philatype (`https://github.com/philatype/kosal`, commit `fea676a`) | CC BY 4.0 (`https://creativecommons.org/licenses/by/4.0/`, full text in `preview-web/public/pieces/kosal/LICENSE.txt`) |
-  | Fantasy | `preview-web/public/pieces/fantasy/` (`public/pieces/fantasy/` in build output) | Maurizio Monge (`https://github.com/maurimo/chess-art`, via `lichess-org/lila`) | MIT (`preview-web/public/pieces/fantasy/LICENSE`) |
-  | Spatial | `preview-web/public/pieces/spatial/` (`public/pieces/spatial/` in build output) | Maurizio Monge (`https://github.com/maurimo/chess-art`, via `lichess-org/lila`) | MIT (`preview-web/public/pieces/spatial/LICENSE`) |
+  | Chessnut (`chessnut`) | `preview-web/public/pieces/chessnut/` (`public/pieces/chessnut/` in build output) | Alexis Luengas (`https://github.com/LexLuengas/chessnut-pieces`, commit `2b8eaf1`) | Apache 2.0 (`preview-web/public/pieces/chessnut/LICENSE.txt`) |
+  | Kosal (`kosal`) | `preview-web/public/pieces/kosal/` (`public/pieces/kosal/` in build output) | Kosal Sen / Philatype (`https://github.com/philatype/kosal`, commit `fea676a`) | CC BY 4.0 (`https://creativecommons.org/licenses/by/4.0/`, full text in `preview-web/public/pieces/kosal/LICENSE.txt`) |
+  | Fantasy (`fantasy`) | `preview-web/public/pieces/fantasy/` (`public/pieces/fantasy/` in build output) | Maurizio Monge (`https://github.com/maurimo/chess-art`, via `lichess-org/lila`) | MIT (`preview-web/public/pieces/fantasy/LICENSE`) |
+  | Spatial (`spatial`) | `preview-web/public/pieces/spatial/` (`public/pieces/spatial/` in build output) | Maurizio Monge (`https://github.com/maurimo/chess-art`, via `lichess-org/lila`) | MIT (`preview-web/public/pieces/spatial/LICENSE`) |
 
   *Upstream SVGs inside `preview-web/public/pieces/<set>/` are preserved unmodified with their original license files. For live rendering in `preview-web/src/components/externalPieceSets.ts`, hardcoded colors are normalized to semantic 4-color theme roles, King cross/spike finials are adapted to symmetrical crescent finials, Bishop cross motifs (Chessnut, Fantasy, Spatial) are adapted to diagonal mitre slashes, and shared 3D lighting/contact-shadow overlays are applied.*
+- **Lichess Puzzle Database (`preview-web/public/puzzles/` — 1,000 rated puzzles in `index.json` + 5 rating-band JSON shards):**
+  - Source: [Lichess Open Database — Puzzles](https://database.lichess.org/#puzzles) (`lichess_db_puzzle.csv.zst`).
+  - License: **CC0 1.0 Universal (Public Domain Dedication)** (`https://creativecommons.org/publicdomain/zero/1.0/`).
+  - Pre-converted JSON workflow reference: the bundled 1,000-puzzle slice was normalized with `scripts/build-puzzles.mjs --json` from the CC0 Lichess puzzle subset published by Ian Langworth's [`statico/chess-puzzles`](https://github.com/statico/chess-puzzles) (`public/puzzles.json`, itself sourced from the CC0 Lichess database). Developers may also regenerate 1,000–10,000+ shards directly from `lichess_db_puzzle.csv` with `node scripts/build-puzzles.mjs --input lichess_db_puzzle.csv --limit 5000 --min-plays 500 --min-popularity 80`.
 - **Offline Typography Specification (`DESIGN.md`):** `Fraunces`, `Inter`, and `JetBrains Mono` (`OFL-1.1`) — system font fallbacks remain active until licensed `.ttf`/`.woff2` binaries are added under `assets/fonts/`.
 
 ---

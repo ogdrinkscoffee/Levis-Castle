@@ -38,6 +38,15 @@ import {
   type GameReviewSummary,
   type PersistedWorkspace,
 } from './core/storage';
+import { createInitialVariantState } from './variants/engine';
+import {
+  getVariantConfig,
+  isStandardVariant,
+  sanitizeVariantBotTier,
+  sanitizeVariantId,
+  type VariantId,
+  type VariantRuntimeState,
+} from './variants/registry';
 import {
   THEME_FAMILIES,
   getThemeTriad,
@@ -64,7 +73,9 @@ import { SettingsScreen } from './screens/SettingsScreen';
 import { StatsScreen } from './screens/StatsScreen';
 import { StudiesScreen } from './screens/StudiesScreen';
 import { TrainingScreen } from './screens/TrainingScreen';
-import { addStudyChapter, createStudyCollection } from './core/studies';
+import { BookmarkStudyModal, type BookmarkDraft } from './components/BookmarkStudyModal';
+import { loadStudiesFromDb, replaceAllStudiesInDb } from './adapters/studiesCatalogDb';
+import { addStudyChapter, createStudyCollection, type StudyCollection } from './core/studies';
 
 interface NavItem {
   id: NavRoute;
@@ -105,7 +116,17 @@ export default function App() {
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
   const moreMenuRef = useRef<HTMLDivElement | null>(null);
   const [selectedReviewGameId, setSelectedReviewGameId] = useState<string | null>(null);
-  const [customAnalyzeFen, setCustomAnalyzeFen] = useState<string | null>(null);
+  const [customAnalyzeFen, setCustomAnalyzeFen] = useState<
+    | string
+    | {
+        fen: string;
+        variantId?: VariantId;
+        variantState?: VariantRuntimeState;
+        title?: string;
+      }
+    | null
+  >(null);
+  const [bookmarkDraft, setBookmarkDraft] = useState<BookmarkDraft | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
   const notify = useCallback((msg: string) => {
@@ -122,9 +143,16 @@ export default function App() {
   useEffect(() => {
     let active = true;
     loadWorkspace()
-      .then((loaded) => {
+      .then(async (loaded) => {
         if (!active) return;
-        setWorkspace(loaded);
+        let dbStudies = await loadStudiesFromDb();
+        // One-time migration for legacy workspaces that kept studies inline
+        if (dbStudies.length === 0 && loaded.studies.length > 0) {
+          dbStudies = loaded.studies;
+          await replaceAllStudiesInDb(dbStudies);
+        }
+        if (!active) return;
+        setWorkspace({ ...loaded, studies: dbStudies });
         setHydrated(true);
         soundEngine.setEnabled(loaded.settings.soundEnabled);
       })
@@ -352,6 +380,15 @@ export default function App() {
             : 'b'
           : cfg.playerColor;
       const nowIso = new Date().toISOString();
+      const variantId = sanitizeVariantId(cfg.variantId);
+      const isVariant = !isStandardVariant(variantId);
+      const initialVariantState = isVariant
+        ? createInitialVariantState(variantId, {
+            chess960Index: cfg.chess960Index,
+            fen: customInitialFen !== DEFAULT_POSITION ? customInitialFen : undefined,
+          })
+        : undefined;
+      const effectiveInitialFen = initialVariantState ? initialVariantState.fen : customInitialFen;
       const newGame: ActiveGameRecord = {
         id: `game_${Date.now()}`,
         mode: cfg.mode,
@@ -362,13 +399,20 @@ export default function App() {
         timeControl: cfg.timeControl,
         whiteMs: cfg.timeControl.baseMs,
         blackMs: cfg.timeControl.baseMs,
-        initialFen: customInitialFen,
-        currentFen: customInitialFen,
+        initialFen: effectiveInitialFen,
+        currentFen: effectiveInitialFen,
         moves: [],
         outcome: { status: 'ongoing' },
         resultToken: '*',
         startedAtIso: nowIso,
         updatedAtIso: nowIso,
+        ...(isVariant ? { variantId } : {}),
+        ...(isVariant && cfg.mode === 'variant_bot'
+          ? { variantBotTier: sanitizeVariantBotTier(cfg.variantBotTier) }
+          : {}),
+        ...(initialVariantState
+          ? { initialVariantState, variantState: initialVariantState }
+          : {}),
       };
       setBoardFlipped(false);
       setZenMode(false);
@@ -409,11 +453,40 @@ export default function App() {
   }, []);
 
   const handlePlayFromFen = useCallback(
-    (fen: string) => {
+    (
+      target:
+        | string
+        | { fen: string; variantId?: VariantId; chess960Index?: number }
+    ) => {
+      const fen = typeof target === 'string' ? target : target.fen;
+      const targetVariantId =
+        typeof target === 'string' ? 'standard' : sanitizeVariantId(target.variantId);
+      const chess960Index = typeof target === 'string' ? undefined : target.chess960Index;
       const prefs = workspace.settings.picker;
       const tc =
         TIME_CONTROL_PRESETS.find((t) => t.id === prefs.timeControlId) ??
         TIME_CONTROL_PRESETS[5];
+
+      if (!isStandardVariant(targetVariantId)) {
+        const tier = sanitizeVariantBotTier(prefs.variantBotTier);
+        const tierLabel = tier === 'easy' ? 'Easy' : tier === 'strong' ? 'Strong' : 'Club';
+        const cfg = getVariantConfig(targetVariantId);
+        startNewGame(
+          {
+            mode: 'variant_bot',
+            playerColor: prefs.colorChoice === 'b' ? 'b' : 'w',
+            strength: { kind: 'elo', elo: tier === 'easy' ? 950 : tier === 'strong' ? 1850 : 1400 },
+            opponentLabel: `${cfg.name} Bot (${tierLabel})`,
+            timeControl: tc,
+            variantId: targetVariantId,
+            variantBotTier: tier,
+            chess960Index,
+          },
+          fen
+        );
+        return;
+      }
+
       startNewGame(
         {
           mode: 'stockfish19',
@@ -594,19 +667,73 @@ export default function App() {
     });
   };
 
-  const handleSaveToStudy = useCallback(
-    (payload: { title: string; fen: string; notes: string; linkedGameId?: string }) => {
+  const handleUpdateStudies = useCallback(
+    (nextStudies: StudyCollection[]) => {
+      setWorkspace((prev) => ({ ...prev, studies: nextStudies }));
+      void replaceAllStudiesInDb(nextStudies).catch((err) => {
+        console.error('[studiesCatalogDb] Failed saving studies:', err);
+        notify("Couldn't save your studies locally.");
+      });
+    },
+    [notify]
+  );
+
+  const handleOpenBookmark = useCallback((draft: BookmarkDraft) => {
+    setBookmarkDraft(draft);
+  }, []);
+
+  const handleConfirmBookmark = useCallback(
+    (target: {
+      studyId: string | null;
+      newStudyName?: string;
+      title: string;
+      fen: string;
+      pgn: string;
+      notes: string;
+      tags: string[];
+      pieceStyle: string;
+      linkedGameId?: string;
+      variantId?: VariantId;
+      variantState?: VariantRuntimeState;
+    }) => {
       setWorkspace((prev) => {
-        const existing = prev.studies[0];
-        if (!existing) {
-          const created = addStudyChapter(createStudyCollection('Saved Positions'), payload);
-          return { ...prev, studies: [created] };
-        }
-        const updated = addStudyChapter(existing, payload);
-        return {
-          ...prev,
-          studies: prev.studies.map((s) => (s.id === existing.id ? updated : s)),
+        const chapterInput = {
+          title: target.title,
+          fen: target.fen,
+          pgn: target.pgn,
+          notes: target.notes,
+          tags: target.tags,
+          pieceStyle: target.pieceStyle,
+          linkedGameId: target.linkedGameId,
+          ...(target.variantId && target.variantId !== 'standard'
+            ? { variantId: target.variantId }
+            : {}),
+          ...(target.variantState ? { variantState: target.variantState } : {}),
         };
+        let nextStudies: StudyCollection[];
+        if (!target.studyId) {
+          const created = addStudyChapter(
+            createStudyCollection(target.newStudyName || 'Saved Positions'),
+            chapterInput
+          );
+          nextStudies = [created, ...prev.studies];
+        } else {
+          const existing = prev.studies.find((s) => s.id === target.studyId);
+          if (!existing) {
+            const created = addStudyChapter(
+              createStudyCollection(target.newStudyName || 'Saved Positions'),
+              chapterInput
+            );
+            nextStudies = [created, ...prev.studies];
+          } else {
+            const updated = addStudyChapter(existing, chapterInput);
+            nextStudies = prev.studies.map((s) => (s.id === existing.id ? updated : s));
+          }
+        }
+        void replaceAllStudiesInDb(nextStudies).catch((err) => {
+          console.error('[studiesCatalogDb] Failed saving bookmark:', err);
+        });
+        return { ...prev, studies: nextStudies };
       });
       notify('Bookmarked to study');
     },
@@ -618,22 +745,24 @@ export default function App() {
     <div className="flex min-h-dvh flex-col overflow-x-clip parlor-canvas">
       {/* Single-Row Top Header (Desktop and Mobile <= 52px on mobile) */}
       {!zenMode && (
-        <header className="sticky top-0 z-30 shrink-0 border-b border-[var(--color-parlor-border)] bg-[var(--color-parlor-shell)]/95 backdrop-blur-sm">
-          <div className="mx-auto flex h-[52px] max-w-7xl items-center justify-between gap-3 px-4 sm:px-6 md:h-[58px] lg:px-8">
+        <header className="lr-header-rail sticky top-0 z-30 shrink-0 backdrop-blur-md">
+          <div className="mx-auto flex h-[54px] max-w-7xl items-center justify-between gap-3 px-4 sm:px-6 md:h-[60px] lg:px-8">
             {/* Logo & Brand Mark (clean single-line, zero engine jargon underneath) */}
             <button
               type="button"
               onClick={() => setRoute('home')}
               className="flex shrink-0 items-center gap-2.5 text-left whitespace-nowrap"
             >
-              <CastleEmblem className="h-7 w-7 shrink-0 text-[var(--color-brass-text)] sm:h-8 sm:w-8" />
+              <span className="lr-brand-medallion flex h-8 w-8 shrink-0 items-center justify-center rounded-xl sm:h-9 sm:w-9">
+                <CastleEmblem className="h-5 w-5 shrink-0 text-[var(--color-brass-text)] sm:h-6 sm:w-6" />
+              </span>
               <span className="font-display text-base font-bold leading-none tracking-tight text-[var(--color-ivory)] sm:text-lg">
                 Levi&apos;s Castle
               </span>
             </button>
 
             {/* Desktop Navigation Links: all 8 at >= 1100px (xl/lg+), 5 + More at 768px-1099px */}
-            <nav aria-label="Main navigation" className="hidden min-w-0 items-center gap-1 md:flex">
+            <nav aria-label="Main navigation" className="lr-nav-well hidden min-w-0 items-center gap-1 rounded-xl p-1 md:flex">
               {PRIMARY_NAV_ITEMS.map((item) => {
                 const Icon = item.icon;
                 const active = route === item.id;
@@ -647,12 +776,12 @@ export default function App() {
                       setMoreMenuOpen(false);
                       setRoute(item.id);
                     }}
-                    className={`lr-press min-h-[36px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 text-xs font-semibold transition-colors xl:px-3 ${
+                    className={`min-h-[34px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 text-xs font-semibold xl:px-3 ${
                       isOverflowItem ? 'hidden xl:inline-flex' : 'inline-flex'
                     } ${
                       active
-                        ? 'bg-[var(--color-brass)] text-[var(--color-brass-ink)]'
-                        : 'text-[var(--color-ivory-muted)] hover:bg-[var(--color-parlor-elevated)] hover:text-[var(--color-ivory)]'
+                        ? 'lr-keycap-primary-calm'
+                        : 'lr-keycap-nav-idle'
                     }`}
                   >
                     <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
@@ -668,10 +797,10 @@ export default function App() {
                   aria-expanded={moreMenuOpen}
                   aria-haspopup="menu"
                   onClick={() => setMoreMenuOpen((open) => !open)}
-                  className={`lr-press inline-flex min-h-[36px] shrink-0 items-center gap-1 whitespace-nowrap rounded-lg px-2.5 text-xs font-semibold transition-colors ${
+                  className={`inline-flex min-h-[34px] shrink-0 items-center gap-1 whitespace-nowrap rounded-lg px-2.5 text-xs font-semibold ${
                     MORE_DESKTOP_IDS.includes(route)
-                      ? 'bg-[var(--color-brass)] text-[var(--color-brass-ink)]'
-                      : 'text-[var(--color-ivory-muted)] hover:bg-[var(--color-parlor-elevated)] hover:text-[var(--color-ivory)]'
+                      ? 'lr-keycap-primary-calm'
+                      : 'lr-keycap-nav-idle'
                   }`}
                 >
                   <span>More</span>
@@ -680,7 +809,7 @@ export default function App() {
                 {moreMenuOpen && (
                   <div
                     role="menu"
-                    className="absolute right-0 top-full z-40 mt-2 w-44 rounded-xl border border-[var(--color-parlor-border-strong)] bg-[var(--color-parlor-modal)] p-1.5 shadow-2xl"
+                    className="lr-bevel-elevated absolute right-0 top-full z-40 mt-2 w-44 rounded-xl p-1.5"
                   >
                     {PRIMARY_NAV_ITEMS.filter((it) => MORE_DESKTOP_IDS.includes(it.id)).map((item) => {
                       const Icon = item.icon;
@@ -694,10 +823,10 @@ export default function App() {
                             setMoreMenuOpen(false);
                             setRoute(item.id);
                           }}
-                          className={`flex min-h-[38px] w-full items-center gap-2 rounded-lg px-3 text-left text-xs font-semibold transition-colors ${
+                          className={`flex min-h-[38px] w-full items-center gap-2 rounded-lg px-3 text-left text-xs font-semibold ${
                             active
-                              ? 'bg-[var(--color-brass)] text-[var(--color-brass-ink)]'
-                              : 'text-[var(--color-ivory-muted)] hover:bg-[var(--color-parlor-elevated)] hover:text-[var(--color-ivory)]'
+                              ? 'lr-keycap-primary-calm'
+                              : 'lr-keycap-nav-idle'
                           }`}
                         >
                           <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
@@ -711,14 +840,14 @@ export default function App() {
             </nav>
 
             {/* Utility actions: Command Palette, Theme, Settings */}
-            <div className="flex shrink-0 items-center gap-1.5">
+            <div className="flex shrink-0 items-center gap-2">
               <button
                 type="button"
                 aria-label="Open command palette"
                 onClick={() => setPaletteOpen(true)}
-                className="lr-press inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-[var(--color-parlor-border-strong)] bg-[var(--color-parlor-surface)] px-2.5 font-mono-tabular text-xs text-[var(--color-ivory)] hover:border-[var(--color-brass)]"
+                className="lr-keycap-secondary inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 font-mono-tabular text-xs font-semibold"
               >
-                <Command className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <Command className="h-3.5 w-3.5 shrink-0 text-[var(--color-brass-text)]" aria-hidden="true" />
                 <span className="hidden lg:inline">Ctrl+K</span>
               </button>
 
@@ -736,12 +865,12 @@ export default function App() {
                     : 'Switch to Dark mode'
                 }
                 onClick={handleToggleColorMode}
-                className="lr-press flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[var(--color-parlor-border-strong)] bg-[var(--color-parlor-surface)] text-[var(--color-ivory)] hover:border-[var(--color-brass)]"
+                className="lr-keycap-secondary flex h-9 w-9 shrink-0 items-center justify-center rounded-lg"
               >
                 {(workspace.settings.colorMode ?? (getThemeTriad(workspace.settings.theme).isDark ? 'dark' : 'light')) === 'dark' ? (
-                  <Sun className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  <Sun className="h-4 w-4 shrink-0 text-[var(--color-brass-text)]" aria-hidden="true" />
                 ) : (
-                  <Moon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  <Moon className="h-4 w-4 shrink-0 text-[var(--color-brass-text)]" aria-hidden="true" />
                 )}
               </button>
 
@@ -751,10 +880,10 @@ export default function App() {
                 aria-label="Settings"
                 title="Settings"
                 onClick={() => setRoute('settings')}
-                className={`lr-press flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border transition-colors ${
+                className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${
                   route === 'settings'
-                    ? 'border-[var(--color-brass)] bg-[var(--color-brass)] text-[var(--color-brass-ink)]'
-                    : 'border-[var(--color-parlor-border-strong)] bg-[var(--color-parlor-surface)] text-[var(--color-ivory-muted)] hover:border-[var(--color-brass)] hover:text-[var(--color-ivory)]'
+                    ? 'lr-keycap-primary-calm'
+                    : 'lr-keycap-secondary'
                 }`}
               >
                 <Settings className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -806,6 +935,7 @@ export default function App() {
               setBoardFlipped((f) => !f);
               notify('Board flipped');
             }}
+            onBookmarkPosition={handleOpenBookmark}
             onUpdateClockMs={handleUpdateClockMs}
           />
         )}
@@ -828,7 +958,7 @@ export default function App() {
             }}
             onSaveReviewSummary={handleSaveReviewSummary}
             onPlayFromFen={handlePlayFromFen}
-            onSaveToStudy={handleSaveToStudy}
+            onSaveToStudy={handleOpenBookmark}
             onNotify={notify}
           />
         )}
@@ -872,6 +1002,7 @@ export default function App() {
             onUpdateVisionBest={(visionBest) =>
               setWorkspace((prev) => ({ ...prev, visionBest }))
             }
+            onSaveToStudy={handleOpenBookmark}
             onNotify={notify}
           />
         )}
@@ -884,11 +1015,9 @@ export default function App() {
               workspace.settings.boardPalette,
               workspace.settings.colorMode
             )}
-            onUpdateStudies={(studies) =>
-              setWorkspace((prev) => ({ ...prev, studies }))
-            }
-            onOpenInReview={(fen) => {
-              setCustomAnalyzeFen(fen);
+            onUpdateStudies={handleUpdateStudies}
+            onOpenInReview={(target) => {
+              setCustomAnalyzeFen(target);
               setRoute('review');
             }}
             onPlayFromFen={handlePlayFromFen}
@@ -909,6 +1038,7 @@ export default function App() {
               setCustomAnalyzeFen(fen);
               setRoute('review');
             }}
+            onSaveToStudy={handleOpenBookmark}
             onNotify={notify}
           />
         )}
@@ -987,7 +1117,7 @@ export default function App() {
               setMobileToolsOpen(false);
               setRoute('studies');
             }}
-            className="lr-bevel-card lr-press flex items-center gap-2.5 rounded-lg p-3 text-left"
+            className="lr-card-btn-3d flex items-center gap-2.5 rounded-xl p-3 text-left"
           >
             <BookMarked className="h-4 w-4 text-[var(--color-brass-text)]" />
             <div>
@@ -1002,7 +1132,7 @@ export default function App() {
               setMobileToolsOpen(false);
               setRoute('editor');
             }}
-            className="lr-bevel-card lr-press flex items-center gap-2.5 rounded-lg p-3 text-left"
+            className="lr-card-btn-3d flex items-center gap-2.5 rounded-xl p-3 text-left"
           >
             <Grid className="h-4 w-4 text-[var(--color-brass-text)]" />
             <div>
@@ -1017,7 +1147,7 @@ export default function App() {
               setMobileToolsOpen(false);
               setRoute('history');
             }}
-            className="lr-bevel-card lr-press flex items-center gap-2.5 rounded-lg p-3 text-left"
+            className="lr-card-btn-3d flex items-center gap-2.5 rounded-xl p-3 text-left"
           >
             <History className="h-4 w-4 text-[var(--color-brass-text)]" />
             <div>
@@ -1032,7 +1162,7 @@ export default function App() {
               setMobileToolsOpen(false);
               setRoute('stats');
             }}
-            className="lr-bevel-card lr-press flex items-center gap-2.5 rounded-lg p-3 text-left"
+            className="lr-card-btn-3d flex items-center gap-2.5 rounded-xl p-3 text-left"
           >
             <Trophy className="h-4 w-4 text-[var(--color-brass-text)]" />
             <div>
@@ -1047,7 +1177,7 @@ export default function App() {
               setMobileToolsOpen(false);
               setRoute('settings');
             }}
-            className="lr-bevel-card lr-press col-span-2 flex items-center gap-2.5 rounded-lg p-3 text-left"
+            className="lr-card-btn-3d col-span-2 flex items-center gap-2.5 rounded-xl p-3 text-left"
           >
             <Settings className="h-4 w-4 text-[var(--color-brass-text)]" />
             <div>
@@ -1068,6 +1198,15 @@ export default function App() {
       <LicensesModal
         open={licensesOpen}
         onClose={() => setLicensesOpen(false)}
+      />
+
+      <BookmarkStudyModal
+        open={bookmarkDraft !== null}
+        draft={bookmarkDraft}
+        studies={workspace.studies}
+        activePieceStyle={workspace.settings.pieceStyle ?? 'classic'}
+        onClose={() => setBookmarkDraft(null)}
+        onSave={handleConfirmBookmark}
       />
 
       {/* Toast Notification */}

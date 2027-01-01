@@ -18,6 +18,8 @@ import {
 } from 'lucide-react';
 import { ChessBoard } from '../components/ChessBoard';
 import { EvalBar } from '../components/EvalBar';
+import { VariantBadge } from '../components/VariantBadge';
+import { VariantPocketTray } from '../components/VariantPocketTray';
 import { exportPositionPng } from '../adapters/boardExport';
 import { parsePgnStrict } from '../core/chessEngine';
 import { MOVE_TIER_META, type MoveTier } from '../core/reviewAndTraining';
@@ -36,23 +38,60 @@ import type {
   PlyReviewAnnotation,
   ThemeMode,
 } from '../core/storage';
+import {
+  computeFogVisibleSquares,
+  createInitialVariantState,
+  formatVariantPgnTags,
+  getVariantKingInCheckSquare,
+  getVariantTurn,
+  parseVariantPgn,
+  redactFogFenForViewer,
+  redactFogMoveSanForViewer,
+  replayVariantMoves,
+} from '../variants/engine';
+import {
+  HILL_SQUARES,
+  getVariantConfig,
+  isStandardVariant,
+  parseVariantIdFromPgnTag,
+  sanitizeVariantId,
+  type VariantId,
+  type VariantRuntimeState,
+} from '../variants/registry';
 import { sharedStockfish, type MultiPvLine } from '../engine/stockfishWorkerClient';
+
+export type ReviewCustomTargetInput =
+  | string
+  | {
+      fen: string;
+      variantId?: VariantId;
+      variantState?: VariantRuntimeState;
+      title?: string;
+    };
 
 export interface ReviewScreenProps {
   games: CompletedGameRecord[];
   selectedGameId: string | null;
-  initialCustomFen: string | null;
+  initialCustomFen: ReviewCustomTargetInput | null;
   reviewDepth: number;
   boardPalette?: BoardPalette;
   appTheme?: ThemeMode;
   onSelectGame: (id: string) => void;
   onSaveReviewSummary: (gameId: string, summary: GameReviewSummary) => void;
-  onPlayFromFen: (fen: string) => void;
+  onPlayFromFen: (
+    target:
+      | string
+      | { fen: string; variantId?: VariantId; chess960Index?: number }
+  ) => void;
   onSaveToStudy?: (payload: {
     title: string;
     fen: string;
+    pgn?: string;
     notes: string;
+    tags?: string[];
     linkedGameId?: string;
+    variantId?: VariantId;
+    variantState?: VariantRuntimeState;
   }) => void;
   onNotify: (msg: string) => void;
 }
@@ -82,6 +121,11 @@ export function ReviewScreen({
     initialFen: string;
     moves: CompletedGameRecord['moves'];
     review?: GameReviewSummary;
+    variantId?: VariantId;
+    initialVariantState?: VariantRuntimeState;
+    isOngoing?: boolean;
+    playerColor?: 'w' | 'b';
+    mode?: CompletedGameRecord['mode'];
   } | null>(null);
   const [selectedPly, setSelectedPly] = useState(0);
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
@@ -109,8 +153,33 @@ export function ReviewScreen({
       initialFen: found.initialFen,
       moves: found.moves,
       review: found.review,
+      variantId: found.variantId,
+      initialVariantState: found.initialVariantState,
+      isOngoing: found.outcome.status === 'ongoing',
+      playerColor: found.playerColor,
+      mode: found.mode,
     };
   }, [customReviewTarget, games, selectedGameId]);
+
+  const activeVariantId = sanitizeVariantId(activeTarget?.variantId);
+  const isVariantTarget = !isStandardVariant(activeVariantId);
+  const variantCfg = getVariantConfig(activeVariantId);
+  const isFogOngoing = Boolean(
+    isVariantTarget && activeVariantId === 'fogOfWar' && activeTarget?.isOngoing
+  );
+
+  const variantStates = useMemo<VariantRuntimeState[]>(() => {
+    if (!activeTarget || !isVariantTarget) return [];
+    const base =
+      activeTarget.initialVariantState ??
+      createInitialVariantState(activeVariantId, { fen: activeTarget.initialFen });
+    return replayVariantMoves(base, activeTarget.moves);
+  }, [activeTarget, isVariantTarget, activeVariantId]);
+
+  const displayedVariantState: VariantRuntimeState | null = useMemo(() => {
+    if (!isVariantTarget || variantStates.length === 0) return null;
+    return variantStates[Math.max(0, Math.min(selectedPly, variantStates.length - 1))] ?? null;
+  }, [isVariantTarget, variantStates, selectedPly]);
 
   useEffect(() => {
     if (activeTarget) {
@@ -120,22 +189,44 @@ export function ReviewScreen({
     }
   }, [activeTarget?.id]);
 
-  // Quick live evaluation for standalone custom FEN
+  // Quick live evaluation for standalone custom FEN (standard chess only)
   useEffect(() => {
     if (!initialCustomFen) return;
+    const fenStr = typeof initialCustomFen === 'string' ? initialCustomFen : initialCustomFen.fen;
+    const customVariantId =
+      typeof initialCustomFen === 'string'
+        ? 'standard'
+        : sanitizeVariantId(initialCustomFen.variantId);
+    const customTitle =
+      typeof initialCustomFen === 'string'
+        ? 'Custom Board Position'
+        : initialCustomFen.title || `${getVariantConfig(customVariantId).name} Position`;
+    const isCustomVariant = !isStandardVariant(customVariantId);
+    const customInitialState = isCustomVariant
+      ? (typeof initialCustomFen === 'object' && initialCustomFen.variantState
+          ? initialCustomFen.variantState
+          : createInitialVariantState(customVariantId, { fen: fenStr }))
+      : undefined;
+
     setCustomReviewTarget({
       id: `fen_analysis_${Date.now()}`,
-      title: 'Custom Board Position',
-      initialFen: initialCustomFen,
+      title: customTitle,
+      initialFen: fenStr,
       moves: [],
+      ...(isCustomVariant ? { variantId: customVariantId, initialVariantState: customInitialState } : {}),
     });
     setSelectedPly(0);
+    setQuickEval(null);
+    if (isCustomVariant) {
+      return;
+    }
+
     const controller = new AbortController();
     sharedStockfish
-      .evaluatePositionMultiPv(initialCustomFen, Math.min(12, reviewDepth), controller.signal, 2)
+      .evaluatePositionMultiPv(fenStr, Math.min(12, reviewDepth), controller.signal, 2)
       .then((res) => {
         if (controller.signal.aborted) return;
-        const turn = initialCustomFen.trim().split(/\s+/)[1] === 'b' ? 'b' : 'w';
+        const turn = fenStr.trim().split(/\s+/)[1] === 'b' ? 'b' : 'w';
         const sign = turn === 'w' ? 1 : -1;
         setQuickEval({
           whiteCp: res.pv1ScoreCp * sign,
@@ -165,33 +256,61 @@ export function ReviewScreen({
 
   const mainlineFen = useMemo(() => {
     if (!activeTarget) return new Chess().fen();
+    if (isVariantTarget && displayedVariantState) return displayedVariantState.fen;
     if (selectedPly <= 0) return activeTarget.initialFen;
     return activeTarget.moves[selectedPly - 1]?.afterFen ?? activeTarget.initialFen;
-  }, [activeTarget, selectedPly]);
+  }, [activeTarget, isVariantTarget, displayedVariantState, selectedPly]);
 
   const currentFen = useMemo(() => {
-    if (activeBranch && activeBranch.moves.length > 0) {
+    if (!isVariantTarget && activeBranch && activeBranch.moves.length > 0) {
       return activeBranch.moves[activeBranch.moves.length - 1].afterFen;
     }
     return mainlineFen;
-  }, [activeBranch, mainlineFen]);
+  }, [isVariantTarget, activeBranch, mainlineFen]);
 
   const currentLastMove = useMemo(() => {
-    if (activeBranch && activeBranch.moves.length > 0) {
+    if (!isVariantTarget && activeBranch && activeBranch.moves.length > 0) {
       const bm = activeBranch.moves[activeBranch.moves.length - 1];
       return { from: bm.from, to: bm.to };
     }
     if (!activeTarget || selectedPly <= 0) return null;
     const mv = activeTarget.moves[selectedPly - 1];
     return mv ? { from: mv.from, to: mv.to } : null;
-  }, [activeBranch, activeTarget, selectedPly]);
+  }, [isVariantTarget, activeBranch, activeTarget, selectedPly]);
+
+  const fogViewerColor = useMemo(() => {
+    if (!isFogOngoing || !displayedVariantState) return 'w' as const;
+    return activeTarget?.mode === 'pass_and_play'
+      ? getVariantTurn(displayedVariantState)
+      : activeTarget?.playerColor ?? 'w';
+  }, [isFogOngoing, displayedVariantState, activeTarget?.mode, activeTarget?.playerColor]);
+
+  const fogVisibleSquares = useMemo(() => {
+    if (!isFogOngoing || !displayedVariantState) return undefined;
+    return computeFogVisibleSquares(displayedVariantState, fogViewerColor);
+  }, [isFogOngoing, displayedVariantState, fogViewerColor]);
+
+  const safeDisplayFen = useMemo(() => {
+    if (isFogOngoing && fogVisibleSquares) {
+      return redactFogFenForViewer(currentFen, fogVisibleSquares, fogViewerColor);
+    }
+    return currentFen;
+  }, [isFogOngoing, fogVisibleSquares, currentFen, fogViewerColor]);
+
+  const currentBlastSquares = useMemo(() => {
+    if (!isVariantTarget || activeVariantId !== 'atomic' || !activeTarget || selectedPly <= 0) {
+      return undefined;
+    }
+    return activeTarget.moves[selectedPly - 1]?.blastSquares;
+  }, [isVariantTarget, activeVariantId, activeTarget, selectedPly]);
 
   const currentAnnotation: PlyReviewAnnotation | null = useMemo(() => {
-    if (activeBranch || !activeTarget?.review || selectedPly <= 0) return null;
+    if (isVariantTarget || activeBranch || !activeTarget?.review || selectedPly <= 0) return null;
     return activeTarget.review.plies[selectedPly - 1] ?? null;
-  }, [activeBranch, activeTarget, selectedPly]);
+  }, [isVariantTarget, activeBranch, activeTarget, selectedPly]);
 
   const moveExplanation = useMemo(() => {
+    if (isVariantTarget) return null;
     if (activeBranch && activeBranch.moves.length > 0) {
       const last = activeBranch.moves[activeBranch.moves.length - 1];
       const beforeFen =
@@ -214,11 +333,11 @@ export function ReviewScreen({
       san: mv.san,
       ...explainPlayedMove(beforeFen, `${mv.from}${mv.to}${mv.promotion ?? ''}`, currentAnnotation?.bestMoveUci),
     };
-  }, [activeBranch, activeTarget, selectedPly, currentAnnotation?.bestMoveUci]);
+  }, [isVariantTarget, activeBranch, activeTarget, selectedPly, currentAnnotation?.bestMoveUci]);
 
   const explorerPos = useMemo(
-    () => queryOpeningExplorer(explorerIndex, currentFen),
-    [explorerIndex, currentFen]
+    () => (isVariantTarget ? null : queryOpeningExplorer(explorerIndex, currentFen)),
+    [isVariantTarget, explorerIndex, currentFen]
   );
 
   const evalForBar = currentAnnotation
@@ -228,6 +347,7 @@ export function ReviewScreen({
     : { whiteCp: 0, whiteMate: null };
 
   const handleBoardExploreMove = (from: Square, to: Square, promotion?: PieceSymbol) => {
+    if (isVariantTarget) return;
     // If stepping along the mainline without an active branch, just advance the cursor
     if (!activeBranch && activeTarget && selectedPly < activeTarget.moves.length) {
       const nextMain = activeTarget.moves[selectedPly];
@@ -252,13 +372,37 @@ export function ReviewScreen({
 
   const handleExportVariationPgn = () => {
     if (!activeTarget) return;
-    const pgn = exportPgnWithVariations({
-      eventTitle: activeTarget.title,
-      initialFen: activeTarget.initialFen,
-      mainMoves: activeTarget.moves,
-      branches,
-      resultToken: '*',
-    });
+    if (isFogOngoing) {
+      onNotify('Export is available once the Fog of War match ends.');
+      return;
+    }
+    let pgn: string;
+    if (isVariantTarget) {
+      const headers = formatVariantPgnTags({
+        variantId: activeVariantId,
+        initialFen: activeTarget.initialFen,
+        whiteName: 'White',
+        blackName: activeTarget.title,
+        resultToken: '*',
+        chess960Index: activeTarget.initialVariantState?.chess960Index,
+      });
+      const pairs: string[] = [];
+      for (let i = 0; i < activeTarget.moves.length; i += 2) {
+        const num = Math.floor(i / 2) + 1;
+        const w = activeTarget.moves[i]?.san ?? '';
+        const b = activeTarget.moves[i + 1]?.san ?? '';
+        pairs.push(b ? `${num}. ${w} ${b}` : `${num}. ${w}`);
+      }
+      pgn = `${headers.join('\n')}\n\n${pairs.join(' ')} *\n`.trim() + '\n';
+    } else {
+      pgn = exportPgnWithVariations({
+        eventTitle: activeTarget.title,
+        initialFen: activeTarget.initialFen,
+        mainMoves: activeTarget.moves,
+        branches,
+        resultToken: '*',
+      });
+    }
     const blob = new Blob([pgn], { type: 'application/x-chess-pgn' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -274,6 +418,32 @@ export function ReviewScreen({
 
   const handleLoadPgn = () => {
     setPgnError(null);
+    const variantTagMatch = /^\s*\[Variant\s+"([^"]*)"\]\s*$/im.exec(pgnPaste);
+    const detectedVariantId = variantTagMatch
+      ? parseVariantIdFromPgnTag(variantTagMatch[1])
+      : 'standard';
+
+    if (detectedVariantId !== 'standard') {
+      const parsedVar = parseVariantPgn(pgnPaste);
+      if (!parsedVar.ok) {
+        setPgnError(`${parsedVar.error.message} ${parsedVar.error.fixHint}`);
+        return;
+      }
+      setCustomReviewTarget({
+        id: `pgn_custom_${Date.now()}`,
+        title: parsedVar.value.tags.Event || `Imported ${getVariantConfig(parsedVar.value.variantId).name}`,
+        initialFen: parsedVar.value.initialFen,
+        moves: parsedVar.value.moves,
+        variantId: parsedVar.value.variantId,
+        initialVariantState: parsedVar.value.initialState,
+      });
+      setSelectedPly(parsedVar.value.moves.length);
+      setQuickEval(null);
+      setPgnPaste('');
+      onNotify('Loaded variant PGN for review');
+      return;
+    }
+
     const parsed = parsePgnStrict(pgnPaste);
     if (!parsed.ok) {
       setPgnError(`${parsed.error.message} ${parsed.error.fixHint}`);
@@ -292,7 +462,7 @@ export function ReviewScreen({
   };
 
   const handleRunReview = async () => {
-    if (!activeTarget || activeTarget.moves.length === 0) return;
+    if (!activeTarget || isVariantTarget || activeTarget.moves.length === 0) return;
     abortRef.current?.abort();
     const controller = new AbortController();
     abortRef.current = controller;
@@ -350,14 +520,19 @@ export function ReviewScreen({
   };
 
   const handleExportPng = async () => {
+    if (isFogOngoing) {
+      onNotify('Export is available once the Fog of War match ends.');
+      return;
+    }
     const success = await exportPositionPng({
-      fen: currentFen,
+      fen: safeDisplayFen,
       orientation: flipped ? 'black' : 'white',
       theme: boardPalette,
       appTheme,
       title: "Levi's Castle",
       subtitle: activeTarget ? `${activeTarget.title} (Move ${selectedPly})` : 'Position Analysis',
-      lastMoveUci: currentLastMove ? `${currentLastMove.from}${currentLastMove.to}` : null,
+      lastMoveUci:
+        !isFogOngoing && currentLastMove ? `${currentLastMove.from}${currentLastMove.to}` : null,
     });
     if (success) onNotify('Position image exported');
     else onNotify("Couldn't export position image.");
@@ -418,6 +593,7 @@ export function ReviewScreen({
             {customReviewTarget && <option value="">Custom position or PGN</option>}
             {games.map((g) => (
               <option key={g.id} value={g.id}>
+                {g.variantId && g.variantId !== 'standard' ? `[${getVariantConfig(g.variantId).shortLabel}] ` : ''}
                 vs {g.opponentLabel} · {g.resultToken} ({g.moves.length} moves)
               </option>
             ))}
@@ -436,24 +612,72 @@ export function ReviewScreen({
 
       <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-12">
         <div className="mx-auto flex w-full max-w-[560px] min-w-0 flex-col gap-3 lg:col-span-7">
-          <div className="flex items-stretch gap-1.5">
-            <EvalBar
-              whiteCp={evalForBar.whiteCp}
-              whiteMate={evalForBar.whiteMate}
-              orientation={flipped ? 'black' : 'white'}
+          {isVariantTarget && (
+            <div className="flex flex-wrap items-center gap-2">
+              <VariantBadge
+                variantId={activeVariantId}
+                chess960Index={activeTarget?.initialVariantState?.chess960Index}
+              />
+              {activeVariantId === 'threeCheck' && displayedVariantState && (
+                <span className="font-mono-tabular text-[11px] font-semibold text-[var(--color-brass-text)]">
+                  Checks: W {displayedVariantState.checksGiven.w}/3 · B {displayedVariantState.checksGiven.b}/3
+                </span>
+              )}
+            </div>
+          )}
+
+          {isVariantTarget && activeVariantId === 'crazyhouse' && displayedVariantState && (
+            <VariantPocketTray
+              color={flipped ? 'w' : 'b'}
+              pocket={displayedVariantState.pockets[flipped ? 'w' : 'b']}
+              selectedPiece={null}
+              interactive={false}
+              onSelectPiece={() => undefined}
             />
+          )}
+
+          <div className="flex items-stretch gap-1.5">
+            {!isVariantTarget && (
+              <EvalBar
+                whiteCp={evalForBar.whiteCp}
+                whiteMate={evalForBar.whiteMate}
+                orientation={flipped ? 'black' : 'white'}
+              />
+            )}
             <div className="min-w-0 flex-1">
               <ChessBoard
-                fen={currentFen}
+                fen={safeDisplayFen}
                 orientation={flipped ? 'black' : 'white'}
                 theme={boardPalette}
-                interactive={true}
+                interactive={!isVariantTarget}
+                variantMode={isVariantTarget}
+                allowsKingPromotion={variantCfg.allowsKingPromotion}
+                checkSquareOverride={
+                  isVariantTarget && displayedVariantState && !isFogOngoing
+                    ? getVariantKingInCheckSquare(displayedVariantState)
+                    : undefined
+                }
+                hillSquares={activeVariantId === 'koth' ? HILL_SQUARES : undefined}
+                blastSquares={currentBlastSquares}
+                fogVisibleSquares={fogVisibleSquares}
                 onMove={(from, to, promo) => handleBoardExploreMove(from, to, promo)}
-                lastMoveUci={currentLastMove ? `${currentLastMove.from}${currentLastMove.to}` : null}
+                lastMoveUci={
+                  !isFogOngoing && currentLastMove ? `${currentLastMove.from}${currentLastMove.to}` : null
+                }
                 label="Game Review Board"
               />
             </div>
           </div>
+
+          {isVariantTarget && activeVariantId === 'crazyhouse' && displayedVariantState && (
+            <VariantPocketTray
+              color={flipped ? 'b' : 'w'}
+              pocket={displayedVariantState.pockets[flipped ? 'b' : 'w']}
+              selectedPiece={null}
+              interactive={false}
+              onSelectPiece={() => undefined}
+            />
+          )}
 
           {/* Transport Navigation Deck */}
           <div className="lr-bevel-card flex flex-wrap items-center justify-between gap-2 rounded-xl p-2.5">
@@ -522,8 +746,20 @@ export function ReviewScreen({
               </button>
               <button
                 type="button"
-                onClick={() => onPlayFromFen(currentFen)}
-                className="lr-press inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-[var(--color-parlor-border-strong)] bg-[var(--color-parlor-surface)] px-3 text-xs font-medium text-[var(--color-ivory)] hover:border-[var(--color-brass)]"
+                disabled={isFogOngoing}
+                title={isFogOngoing ? 'Available after Fog of War match ends' : undefined}
+                onClick={() =>
+                  onPlayFromFen(
+                    isVariantTarget
+                      ? {
+                          fen: currentFen,
+                          variantId: activeVariantId,
+                          chess960Index: activeTarget?.initialVariantState?.chess960Index,
+                        }
+                      : currentFen
+                  )
+                }
+                className="lr-press inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-[var(--color-parlor-border-strong)] bg-[var(--color-parlor-surface)] px-3 text-xs font-medium text-[var(--color-ivory)] hover:border-[var(--color-brass)] disabled:opacity-40"
               >
                 <Play className="h-3.5 w-3.5" />
                 Play from here
@@ -531,16 +767,65 @@ export function ReviewScreen({
               {onSaveToStudy && (
                 <button
                   type="button"
-                  onClick={() =>
+                  onClick={() => {
+                    const movesSlice = activeTarget?.moves.slice(0, selectedPly) ?? [];
+                    const pgnPairs: string[] = [];
+                    for (let i = 0; i < movesSlice.length; i += 2) {
+                      const num = Math.floor(i / 2) + 1;
+                      const wMove = movesSlice[i];
+                      const bMove = movesSlice[i + 1];
+                      const wSan =
+                        wMove && isFogOngoing && fogVisibleSquares
+                          ? redactFogMoveSanForViewer(wMove, 'w', fogViewerColor, fogVisibleSquares)
+                          : wMove?.san ?? '';
+                      const bSan =
+                        bMove && isFogOngoing && fogVisibleSquares
+                          ? redactFogMoveSanForViewer(bMove, 'b', fogViewerColor, fogVisibleSquares)
+                          : bMove?.san ?? '';
+                      pgnPairs.push(bSan ? `${num}. ${wSan} ${bSan}` : `${num}. ${wSan}`);
+                    }
+                    const evalText = currentAnnotation
+                      ? currentAnnotation.evalAfterWhiteMate !== null
+                        ? `Eval #${currentAnnotation.evalAfterWhiteMate}`
+                        : `Eval ${(currentAnnotation.evalAfterWhiteCp / 100 >= 0 ? '+' : '')}${(
+                            currentAnnotation.evalAfterWhiteCp / 100
+                          ).toFixed(2)}`
+                      : '';
+                    const tierText = currentAnnotation ? `(${currentAnnotation.tier})` : '';
+                    const noteLines = [
+                      [evalText, tierText].filter(Boolean).join(' '),
+                      moveExplanation?.summary ?? '',
+                      isFogOngoing && pgnPairs.length > 0
+                        ? `Visible moves: ${pgnPairs.join(' ')}`
+                        : '',
+                    ].filter(Boolean);
                     onSaveToStudy({
                       title: activeTarget
                         ? `${activeTarget.title} move ${selectedPly}`
                         : 'Saved position',
-                      fen: currentFen,
-                      notes: moveExplanation?.summary ?? '',
+                      fen: isFogOngoing
+                        ? safeDisplayFen
+                        : activeTarget?.initialFen ?? safeDisplayFen,
+                      pgn: isFogOngoing ? '' : pgnPairs.join(' '),
+                      notes: noteLines.join('\n'),
+                      tags: [
+                        'review',
+                        ...(isVariantTarget ? ['variant', activeVariantId] : []),
+                        ...(currentAnnotation ? [currentAnnotation.tier.toLowerCase()] : []),
+                      ],
                       linkedGameId: customReviewTarget ? undefined : activeTarget?.id,
-                    })
-                  }
+                      ...(isVariantTarget ? { variantId: activeVariantId } : {}),
+                      ...(isVariantTarget && !isFogOngoing
+                        ? {
+                            variantState:
+                              activeTarget?.initialVariantState ??
+                              createInitialVariantState(activeVariantId, {
+                                fen: activeTarget?.initialFen ?? safeDisplayFen,
+                              }),
+                          }
+                        : {}),
+                    });
+                  }}
                   className="lr-press inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-[var(--color-parlor-border-strong)] bg-[var(--color-parlor-surface)] px-2.5 text-xs font-medium text-[var(--color-ivory-muted)] hover:border-[var(--color-brass)] hover:text-[var(--color-ivory)]"
                   title="Bookmark position to a study"
                   aria-label="Save to study"
@@ -551,9 +836,10 @@ export function ReviewScreen({
               )}
               <button
                 type="button"
+                disabled={isFogOngoing}
+                title={isFogOngoing ? 'Available after Fog of War match ends' : 'Export position as high-res PNG'}
                 onClick={handleExportPng}
-                className="lr-press inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-[var(--color-parlor-border-strong)] bg-[var(--color-parlor-surface)] px-2.5 text-xs font-medium text-[var(--color-ivory-muted)] hover:text-[var(--color-ivory)]"
-                title="Export position as high-res PNG"
+                className="lr-press inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-[var(--color-parlor-border-strong)] bg-[var(--color-parlor-surface)] px-2.5 text-xs font-medium text-[var(--color-ivory-muted)] hover:text-[var(--color-ivory)] disabled:opacity-40"
                 aria-label="Export position image"
               >
                 <Camera className="h-3.5 w-3.5" />
@@ -569,7 +855,9 @@ export function ReviewScreen({
                 <GitBranch className="h-3.5 w-3.5 text-[var(--color-brass-text)]" />
                 {branches.length === 0 ? (
                   <span className="text-[var(--color-ivory-muted)]">
-                    Move any piece on the board to try a sideline without changing the main game.
+                    {isVariantTarget
+                      ? 'Use the controls above to step through this variant game or export its PGN.'
+                      : 'Move any piece on the board to try a sideline without changing the main game.'}
                   </span>
                 ) : (
                   <>
@@ -620,8 +908,10 @@ export function ReviewScreen({
               {activeTarget && (
                 <button
                   type="button"
+                  disabled={isFogOngoing}
+                  title={isFogOngoing ? 'Available after Fog of War match ends' : undefined}
                   onClick={handleExportVariationPgn}
-                  className="lr-press inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-[var(--color-parlor-border-strong)] bg-[var(--color-parlor-surface)] px-2.5 py-1.5 text-[11px] font-semibold text-[var(--color-ivory)] hover:border-[var(--color-brass)]"
+                  className="lr-press inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-[var(--color-parlor-border-strong)] bg-[var(--color-parlor-surface)] px-2.5 py-1.5 text-[11px] font-semibold text-[var(--color-ivory)] hover:border-[var(--color-brass)] disabled:opacity-40"
                 >
                   <Download className="h-3 w-3" />
                   Export PGN
@@ -732,8 +1022,9 @@ export function ReviewScreen({
               ) : (
                 <button
                   type="button"
-                  disabled={!activeTarget || activeTarget.moves.length === 0}
+                  disabled={!activeTarget || isVariantTarget || activeTarget.moves.length === 0}
                   onClick={handleRunReview}
+                  title={isVariantTarget ? 'Standard engine evaluation is unavailable for variants' : undefined}
                   className="lr-press inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-[var(--color-brass)] px-3.5 text-xs font-semibold text-[var(--color-brass-ink)] hover:bg-[var(--color-brass-hover)] disabled:opacity-40"
                 >
                   <Cpu className="h-4 w-4" />
@@ -741,6 +1032,15 @@ export function ReviewScreen({
                 </button>
               )}
             </div>
+
+            {isVariantTarget && (
+              <p
+                data-testid="variant-review-notice"
+                className="rounded-lg border border-[var(--color-parlor-border)] bg-[var(--color-parlor-bg)] px-3 py-2 text-xs text-[var(--color-ivory-muted)]"
+              >
+                Standard engine evaluation is unavailable for {variantCfg.name}. Step through the moves to inspect positions, checks, blasts, and pockets.
+              </p>
+            )}
 
             {activeTarget?.review && (
               <>
@@ -918,7 +1218,14 @@ export function ReviewScreen({
                     >
                       <span>
                         {i % 2 === 0 ? `${Math.floor(i / 2) + 1}. ` : `${Math.floor(i / 2) + 1}... `}
-                        {mv.san}
+                        {isFogOngoing && fogVisibleSquares
+                          ? redactFogMoveSanForViewer(
+                              mv,
+                              i % 2 === 0 ? 'w' : 'b',
+                              fogViewerColor,
+                              fogVisibleSquares
+                            )
+                          : mv.san}
                       </span>
                       {ann && (
                         <span

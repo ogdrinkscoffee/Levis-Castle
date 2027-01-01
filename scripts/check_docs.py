@@ -267,7 +267,11 @@ def check_m5_release_artifacts(errors: list[str]) -> int:
         if not p.is_file():
             errors.append(f"M5 ARTIFACT MISSING: {rel}")
 
-    for wf in (".github/workflows/ci.yml", ".github/workflows/release.yml"):
+    for wf in (
+        ".github/workflows/ci.yml",
+        ".github/workflows/release.yml",
+        ".github/workflows/release-gates.yml",
+    ):
         p = ROOT / wf
         if p.is_file():
             text = p.read_text(encoding="utf-8")

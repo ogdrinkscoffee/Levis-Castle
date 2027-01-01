@@ -11,19 +11,44 @@ version = 2
 confidence-threshold = 0.93
 allow = [
     "AGPL-3.0-or-later",
-    "GPL-3.0-or-later",
-    "MPL-2.0",
     "MIT",
     "Apache-2.0",
     "BSD-2-Clause",
     "BSD-3-Clause",
     "ISC",
-    "OFL-1.1",
-    "CC0-1.0",
     "Unicode-3.0",
+    "Zlib",
+    "CC0-1.0",
 ]
-# Explicitly rejected: GPL-3.0-only, SSPL-1.0, BUSL-1.1, CC-BY-NC-*, UNKNOWN
-exceptions = []
+# Explicitly rejected globally: GPL-3.0-only, SSPL-1.0, BUSL-1.1, CC-BY-NC-*, UNKNOWN
+
+[[licenses.exceptions]]
+allow = ["GPL-3.0-or-later"]
+name = "shakmaty"
+
+[[licenses.exceptions]]
+allow = ["GPL-3.0-or-later"]
+name = "shakmaty-syzygy"
+
+[[licenses.exceptions]]
+allow = ["MPL-2.0"]
+name = "uniffi"
+
+[[licenses.exceptions]]
+allow = ["MPL-2.0"]
+name = "uniffi_bindgen"
+
+[[licenses.exceptions]]
+allow = ["MPL-2.0"]
+name = "uniffi_build"
+
+[[licenses.exceptions]]
+allow = ["MPL-2.0"]
+name = "uniffi_core"
+
+[[licenses.exceptions]]
+allow = ["MPL-2.0"]
+name = "uniffi_macros"
 
 [bans]
 multiple-versions = "warn"

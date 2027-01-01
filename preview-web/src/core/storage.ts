@@ -18,7 +18,16 @@ import {
   type MoveTier,
   type Sm2Card,
 } from './reviewAndTraining';
-import type { StudyChapter, StudyCollection } from './studies';
+import { normalizeStudyCollection, type StudyCollection } from './studies';
+import {
+  sanitizeVariantBotTier,
+  sanitizeVariantId,
+  sanitizeVariantRuntimeState,
+  type VariantBotTier,
+  type VariantId,
+  type VariantRuntimeState,
+} from '../variants/registry';
+import { isValidVariantFen } from '../variants/engine';
 import {
   getThemeTriadId,
   resolveThemeFamilyAndMode,
@@ -75,10 +84,10 @@ export type {
 
 export interface ActiveGameRecord {
   id: string;
-  mode: 'maia3' | 'stockfish19' | 'pass_and_play';
+  mode: 'maia3' | 'stockfish19' | 'pass_and_play' | 'variant_bot';
   playerColor: 'w' | 'b';
   opponentLabel: string;
-  engine: EngineKind | 'local_2p';
+  engine: EngineKind | 'local_2p' | 'variant_bot';
   strength: StrengthSelection;
   timeControl: TimeControlPreset;
   whiteMs: number;
@@ -89,12 +98,17 @@ export interface ActiveGameRecord {
   outcome:
     | { status: 'ongoing' }
     | { status: 'checkmate'; winner: 'w' | 'b' }
+    | { status: 'variant_win'; winner: 'w' | 'b'; reason: string }
     | { status: 'draw'; reason: string }
     | { status: 'resigned'; winner: 'w' | 'b' }
     | { status: 'timeout'; winner: 'w' | 'b' };
   resultToken: '1-0' | '0-1' | '1/2-1/2' | '*';
   startedAtIso: string;
   updatedAtIso: string;
+  variantId?: VariantId;
+  variantBotTier?: VariantBotTier;
+  initialVariantState?: VariantRuntimeState;
+  variantState?: VariantRuntimeState;
 }
 
 export interface PlyReviewAnnotation {
@@ -130,6 +144,9 @@ export interface PickerPreferences {
   timeControlId: string;
   customBaseMinutes: number;
   customIncrementSeconds: number;
+  variantId?: VariantId;
+  variantBotTier?: VariantBotTier;
+  chess960Index?: number;
 }
 
 export interface AppSettings {
@@ -209,6 +226,8 @@ export function defaultSettings(): AppSettings {
       timeControlId: 'blitz_5_0',
       customBaseMinutes: 10,
       customIncrementSeconds: 5,
+      variantId: 'standard',
+      variantBotTier: 'club',
     },
   };
 }
@@ -346,6 +365,16 @@ function sanitizePlayedMoves(raw: unknown): PlayedMoveRecord[] {
       ...(typeof item.captured === 'string'
         ? { captured: item.captured as PlayedMoveRecord['captured'] }
         : {}),
+      ...(typeof item.dropPiece === 'string'
+        ? { dropPiece: item.dropPiece as PlayedMoveRecord['dropPiece'] }
+        : {}),
+      ...(Array.isArray(item.blastSquares)
+        ? {
+            blastSquares: item.blastSquares.filter(
+              (sq): sq is PlayedMoveRecord['from'] => typeof sq === 'string' && /^[a-h][1-8]$/.test(sq)
+            ),
+          }
+        : {}),
     };
     moves.push(move);
     if (moves.length >= 2000) break;
@@ -358,6 +387,14 @@ function sanitizeOutcome(raw: unknown): ActiveGameRecord['outcome'] {
   const winner = raw.winner === 'b' ? 'b' : raw.winner === 'w' ? 'w' : null;
   if (raw.status === 'checkmate' && winner) {
     return { status: 'checkmate', winner };
+  }
+  if (raw.status === 'variant_win' && winner) {
+    return {
+      status: 'variant_win',
+      winner,
+      reason:
+        typeof raw.reason === 'string' && raw.reason.trim() ? raw.reason.trim() : 'Variant win',
+    };
   }
   if (raw.status === 'resigned' && winner) {
     return { status: 'resigned', winner };
@@ -425,19 +462,30 @@ function sanitizeGameRecord(raw: unknown): CompletedGameRecord | null {
   if (typeof raw.currentFen !== 'string' && !Array.isArray(raw.moves)) return null;
 
   const mode: ActiveGameRecord['mode'] =
-    raw.mode === 'maia3' || raw.mode === 'stockfish19' || raw.mode === 'pass_and_play'
+    raw.mode === 'maia3' ||
+    raw.mode === 'stockfish19' ||
+    raw.mode === 'pass_and_play' ||
+    raw.mode === 'variant_bot'
       ? raw.mode
       : 'stockfish19';
   const playerColor: 'w' | 'b' = raw.playerColor === 'b' ? 'b' : 'w';
   const engine: ActiveGameRecord['engine'] =
-    raw.engine === 'maia3' || raw.engine === 'stockfish19' || raw.engine === 'local_2p'
+    raw.engine === 'maia3' ||
+    raw.engine === 'stockfish19' ||
+    raw.engine === 'local_2p' ||
+    raw.engine === 'variant_bot'
       ? raw.engine
       : mode === 'pass_and_play'
         ? 'local_2p'
         : mode;
+  const variantId = sanitizeVariantId(raw.variantId);
+  const isVariant = variantId !== 'standard';
+  const validFenCheck = (f: unknown): f is string =>
+    typeof f === 'string' && (isVariant ? isValidVariantFen(f) : isValidFenString(f));
+
   const timeControl = sanitizeTimeControl(raw.timeControl);
-  const initialFen = isValidFenString(raw.initialFen) ? raw.initialFen.trim() : DEFAULT_POSITION;
-  const currentFen = isValidFenString(raw.currentFen) ? raw.currentFen.trim() : initialFen;
+  const initialFen = validFenCheck(raw.initialFen) ? raw.initialFen.trim() : DEFAULT_POSITION;
+  const currentFen = validFenCheck(raw.currentFen) ? raw.currentFen.trim() : initialFen;
   const moves = sanitizePlayedMoves(raw.moves);
   const outcome = sanitizeOutcome(raw.outcome);
   const resultToken: ActiveGameRecord['resultToken'] =
@@ -449,6 +497,8 @@ function sanitizeGameRecord(raw: unknown): CompletedGameRecord | null {
       : '*';
   const nowIso = new Date().toISOString();
   const review = sanitizeReviewSummary(raw.review);
+  const initialVariantState = sanitizeVariantRuntimeState(raw.initialVariantState);
+  const variantState = sanitizeVariantRuntimeState(raw.variantState);
 
   return {
     id: raw.id.trim(),
@@ -459,7 +509,9 @@ function sanitizeGameRecord(raw: unknown): CompletedGameRecord | null {
         ? raw.opponentLabel.trim().slice(0, 80)
         : mode === 'pass_and_play'
           ? 'Pass and play'
-          : 'Stockfish 19',
+          : mode === 'variant_bot'
+            ? 'Variant Bot'
+            : 'Stockfish 19',
     engine,
     strength: sanitizeStrengthSelection(raw.strength),
     timeControl,
@@ -475,6 +527,10 @@ function sanitizeGameRecord(raw: unknown): CompletedGameRecord | null {
     updatedAtIso:
       typeof raw.updatedAtIso === 'string' && raw.updatedAtIso.trim() ? raw.updatedAtIso : nowIso,
     ...(review ? { review } : {}),
+    ...(isVariant ? { variantId } : {}),
+    ...(raw.variantBotTier ? { variantBotTier: sanitizeVariantBotTier(raw.variantBotTier) } : {}),
+    ...(initialVariantState ? { initialVariantState } : {}),
+    ...(variantState ? { variantState } : {}),
   };
 }
 
@@ -507,6 +563,14 @@ function sanitizePickerPreferences(raw: unknown, fallback: PickerPreferences): P
       60,
       fallback.customIncrementSeconds
     ),
+    variantId: sanitizeVariantId(raw.variantId),
+    variantBotTier: sanitizeVariantBotTier(raw.variantBotTier),
+    ...(typeof raw.chess960Index === 'number' &&
+    Number.isInteger(raw.chess960Index) &&
+    raw.chess960Index >= 0 &&
+    raw.chess960Index <= 959
+      ? { chess960Index: raw.chess960Index }
+      : {}),
   };
 }
 
@@ -588,33 +652,9 @@ function sanitizeOpeningStore(raw: unknown, fallback: OpeningStoreState): Openin
 
 function sanitizeStudies(raw: unknown): StudyCollection[] {
   if (!Array.isArray(raw)) return [];
-  const studies: StudyCollection[] = [];
-  for (const item of raw) {
-    if (!isPlainRecord(item)) continue;
-    if (typeof item.id !== 'string' || !item.id.trim()) continue;
-    const chapters: StudyChapter[] = Array.isArray(item.chapters)
-      ? item.chapters.filter((ch): ch is StudyChapter => {
-          if (!isPlainRecord(ch)) return false;
-          return (
-            typeof ch.id === 'string' &&
-            ch.id.length > 0 &&
-            typeof ch.title === 'string' &&
-            isValidFenString(ch.fen)
-          );
-        })
-      : [];
-    studies.push({
-      id: item.id,
-      title: typeof item.title === 'string' && item.title.trim() ? item.title : 'Untitled study',
-      description: typeof item.description === 'string' ? item.description : '',
-      chapters,
-      updatedAtIso:
-        typeof item.updatedAtIso === 'string' && item.updatedAtIso.trim()
-          ? item.updatedAtIso
-          : new Date().toISOString(),
-    });
-  }
-  return studies;
+  return raw
+    .map(normalizeStudyCollection)
+    .filter((s): s is StudyCollection => s !== null);
 }
 
 export function sanitizePersistedWorkspace(raw: unknown): PersistedWorkspace {
@@ -784,7 +824,16 @@ export async function saveWorkspace(data: PersistedWorkspace): Promise<void> {
 
   try {
     if (typeof localStorage !== 'undefined') {
-      localStorage.setItem(LS_FALLBACK_KEY, JSON.stringify(trimmed));
+      // Keep localStorage strictly lightweight: puzzle & study catalogs live in IndexedDB.
+      const leanForLocalStorage: PersistedWorkspace = {
+        ...trimmed,
+        puzzles: {
+          ...trimmed.puzzles,
+          puzzles: [],
+        },
+        studies: [],
+      };
+      localStorage.setItem(LS_FALLBACK_KEY, JSON.stringify(leanForLocalStorage));
     }
   } catch (err) {
     console.warn('[storage] localStorage save failed:', err);
@@ -799,6 +848,18 @@ export async function wipeWorkspaceStorage(): Promise<PersistedWorkspace> {
     if (typeof indexedDB !== 'undefined') {
       await new Promise<void>((resolve) => {
         const req = indexedDB.deleteDatabase(DB_NAME);
+        req.onsuccess = () => resolve();
+        req.onerror = () => resolve();
+        req.onblocked = () => resolve();
+      });
+      await new Promise<void>((resolve) => {
+        const req = indexedDB.deleteDatabase('levis-castle-puzzles');
+        req.onsuccess = () => resolve();
+        req.onerror = () => resolve();
+        req.onblocked = () => resolve();
+      });
+      await new Promise<void>((resolve) => {
+        const req = indexedDB.deleteDatabase('levis-castle-studies');
         req.onsuccess = () => resolve();
         req.onerror = () => resolve();
         req.onblocked = () => resolve();

@@ -25,13 +25,16 @@ export interface BotAccentTheme {
 const BOT_PLAYSTYLE_MAP: Record<string, BotEmblemStyle> = {
   bot_pip: 'chaotic',
   bot_bramble: 'chaotic',
+  bot_elias: 'positional',
   bot_clara: 'balanced',
   bot_tomas: 'aggressive',
   bot_maren: 'defensive',
   bot_rowan: 'balanced',
+  bot_juno: 'aggressive',
   bot_nadia: 'positional',
   bot_gideon: 'defensive',
   bot_sora: 'tactical',
+  bot_corvus: 'endgame',
   bot_harlow: 'aggressive',
   bot_verona: 'tactical',
   bot_archivist: 'endgame',
@@ -165,6 +168,46 @@ function renderCrest(botId: string, accent: BotAccentTheme) {
           />
           <path d="M11.8 14.2L13.7 16.1L16 12.4L18.3 16.1L20.2 14.2L19.4 19.6H12.6L11.8 14.2Z" fill={accent.glyphHighlight} />
           <rect x="12.6" y="20.4" width="6.8" height="1.4" rx="0.7" fill={accent.stroke} />
+        </g>
+      );
+    case 'bot_elias':
+      return (
+        <g>
+          <path
+            d="M16 8.2L22.6 16L16 23.8L9.4 16L16 8.2Z"
+            fill={accent.bgBottom}
+            stroke={accent.stroke}
+            strokeWidth="1.4"
+            strokeLinejoin="round"
+          />
+          <circle cx="16" cy="16" r="2.7" fill={accent.glyphHighlight} />
+        </g>
+      );
+    case 'bot_juno':
+      return (
+        <g>
+          <path
+            d="M16 7.5L18.4 12.6L24 12.2L20.1 16.4L22.4 21.8L16 19.2L9.6 21.8L11.9 16.4L8 12.2L13.6 12.6L16 7.5Z"
+            fill={accent.glyphHighlight}
+            stroke={accent.stroke}
+            strokeWidth="0.9"
+            strokeLinejoin="round"
+          />
+          <circle cx="16" cy="15.6" r="2" fill={accent.bgBottom} />
+        </g>
+      );
+    case 'bot_corvus':
+      return (
+        <g>
+          <path
+            d="M10.5 9.2H21.5L17.2 16L21.5 22.8H10.5L14.8 16L10.5 9.2Z"
+            fill={accent.glyphHighlight}
+            stroke={accent.stroke}
+            strokeWidth="1.1"
+            strokeLinejoin="round"
+          />
+          <line x1="9.5" y1="9.2" x2="22.5" y2="9.2" stroke={accent.stroke} strokeWidth="1.6" strokeLinecap="round" />
+          <line x1="9.5" y1="22.8" x2="22.5" y2="22.8" stroke={accent.stroke} strokeWidth="1.6" strokeLinecap="round" />
         </g>
       );
     default:

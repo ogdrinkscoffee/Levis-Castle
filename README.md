@@ -164,8 +164,13 @@ Levi's Castle does **not** require remote API keys, analytics keys, or cloud cre
 | `cargo test --workspace` | Test | Ephemeral temp SQLite/FS | Every Rust crate or desktop change (native host) |
 | `cargo deny check advisories bans licenses sources` | Compliance | Read-only | Dependency or `deny.toml` updates (native host) |
 | `python3 scripts/download_models.py` | Assets | Writes/verifies `assets/models/` | Setting up local native tests when binary weights need verification |
+| `node scripts/build-puzzles.mjs` | Assets | Writes `preview-web/public/puzzles/` | Regenerating 1,000–10,000+ CC0 Lichess rating-band puzzle shards from `--input lichess_db_puzzle.csv`, `--stdin` (`zstd -dc`), or `--json puzzles.json` (e.g., `statico/chess-puzzles`) |
 | `python3 scripts/verify_desktop_release.py` | Release | Read-only check | Verifying desktop release output directory (native host) |
 | `./scripts/verify_16kb_elf.sh <apk>` | Release / Compliance | Read-only (`readelf`, `zipalign`) | Verifying Android `arm64-v8a` APK 16 KB ELF alignment (native host) |
+
+> **Puzzle dataset quick recipes (CC0 1.0):**
+> - **From Lichess dump:** `zstd -dc lichess_db_puzzle.csv.zst | node scripts/build-puzzles.mjs --stdin --limit 5000 --min-plays 500 --min-popularity 80`
+> - **Fast pre-converted JSON alternative:** download `public/puzzles.json` from [`statico/chess-puzzles`](https://github.com/statico/chess-puzzles) and run `node scripts/build-puzzles.mjs --json puzzles.json --limit 1000`. Giant raw dumps (`lichess_db_puzzle.csv*`) are `.gitignore`-d to keep deploys fast.
 
 ---
 
@@ -222,13 +227,15 @@ Levi-s-Castle/
 | **ONNX Runtime** (`onnxruntime-web` / `ort` / `onnxruntime-android`) | `1.31.1` / `2.0.0-rc.10` line | `MIT` | Isolated ONNX Worker (`preview-web`) & native session host | `https://github.com/microsoft/onnxruntime` · `https://github.com/pykeio/ort` |
 | **`shakmaty`** (Rust chess engine core) | `0.31.0` | `GPL-3.0-or-later` | Pure L0–L1 legal moves, FEN/SAN/Zobrist (`crates/chess-core`) | `https://github.com/niklasf/shakmaty` |
 | **`chess.js`** (Browser chess core) | `1.4.0` | `BSD-2-Clause` | Browser move validation (`preview-web`) | `https://github.com/jhlywa/chess.js` |
-| **`cburnett` Chess Pieces** *(crescent-finial King derivatives)* | Staunton SVG set | `GPL-2.0-or-later` / `CC-BY-SA-3.0` | 2D piece SVGs (`assets/pieces/crescent-staunton/`) | Cross finials replaced with crescent finials |
+| **Chess Piece Sets** (`classic`, `royal`, `chessnut`, `kosal`, `fantasy`, `spatial`) | 6 bundled styles | `GPL-2.0-or-later` / `CC-BY-SA-4.0`, `AGPL-3.0-or-later`, `Apache-2.0`, `CC-BY-4.0`, `MIT` | 2D crescent-finial SVGs (`assets/pieces/crescent-staunton/`, `preview-web/public/pieces/`) | Cross finials replaced with crescent finials; full license files bundled per set |
+| **Lichess Puzzle Database** (1,000 bundled rated puzzles) | 5 shards (`preview-web/public/puzzles/`) | `CC0-1.0` | Offline IndexedDB puzzle catalog | Public Domain Dedication (`https://database.lichess.org/#puzzles`) |
 | **Web Runtime** (`react`, `react-dom`, `lucide-react`, `tailwindcss`) | Pinned in `package.json` | `MIT` / `ISC` | `preview-web/` UI shell & styling | Preserved notices in `THIRD_PARTY_NOTICES.md` |
 | **Rust / Desktop / Android Stacks** (`iced`, `rusqlite`, `uniffi`, AndroidX / Compose) | Pinned in `Cargo.toml` & `libs.versions.toml` | `MIT` / `Apache-2.0` / `BSD` | `crates/`, `apps/desktop/`, `apps/android/` | Verified compatible with `AGPL-3.0-or-later` via `deny.toml` (`GPL-3.0-only` denied) |
 
-### 10.2 Required Verbatim License Texts
+### 10.2 Required Verbatim License Texts & In-App Surface
 - **`AGPL-3.0-or-later` (Levi's Castle & Maia-3):** Verbatim text in [`LICENSE`](LICENSE).
 - **`GPL-3.0-or-later` (Stockfish 19 & `shakmaty`):** Verbatim GPL-3.0 text in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) and served cleanly for `preview-web/` at `preview-web/public/licenses/GPL-3.0.txt`.
+- **In-App Licensing Surface:** **Settings → About & Notices** (`Overview | GPL-3.0 | Third-party`).
 
 ---
 

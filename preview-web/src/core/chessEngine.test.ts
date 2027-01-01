@@ -133,8 +133,8 @@ test('evaluateGameOutcome detects checkmate and computeCapturedMaterial tracks a
   });
 });
 
-test('parlorData preserves 12 bots, non-duplicated engine badges, fail-closed Maia-3 status, and UCI strength mapping', () => {
-  assert.equal(PARLOR_BOTS.length, 12);
+test('parlorData preserves 15 bots, non-duplicated engine badges, fail-closed Maia-3 status, and UCI strength mapping', () => {
+  assert.equal(PARLOR_BOTS.length, 15);
   assert.equal(clampMaia3Elo(200), 600);
   assert.equal(clampMaia3Elo(3000), 2600);
   assert.deepEqual(eloPresets(true), [600, 1000, 1300, 1600, 2000, 2300, 2600]);

@@ -35,6 +35,17 @@ export interface ChessBoardProps {
   readonly clearAnnotationsKey?: string | number;
   readonly onMove?: (from: Square, to: Square, promotion?: PieceSymbol) => void;
   readonly label?: string;
+  // Optional strictly-2D variant overlay & rule-adapter hooks
+  readonly variantMode?: boolean;
+  readonly legalTargetsBySquare?: ReadonlyMap<Square, readonly Square[]>;
+  readonly promotionMovesSet?: ReadonlySet<string>;
+  readonly allowsKingPromotion?: boolean;
+  readonly checkSquareOverride?: Square | null;
+  readonly hillSquares?: readonly Square[];
+  readonly blastSquares?: readonly Square[];
+  readonly fogVisibleSquares?: ReadonlySet<Square> | null;
+  readonly dropTargetSquares?: readonly Square[];
+  readonly onDropSquareClick?: (square: Square) => void;
 }
 
 interface BoardCell {
@@ -79,6 +90,14 @@ const PROMOTION_OPTIONS: readonly { piece: Exclude<PieceSymbol, 'p' | 'k'>; labe
   { piece: 'r', label: 'Rook' },
   { piece: 'b', label: 'Bishop' },
   { piece: 'n', label: 'Knight' },
+];
+
+const PROMOTION_OPTIONS_WITH_KING: readonly { piece: Exclude<PieceSymbol, 'p'>; label: string }[] = [
+  { piece: 'q', label: 'Queen' },
+  { piece: 'r', label: 'Rook' },
+  { piece: 'b', label: 'Bishop' },
+  { piece: 'n', label: 'Knight' },
+  { piece: 'k', label: 'King' },
 ];
 
 const FILES = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'] as const;
@@ -262,6 +281,16 @@ export function ChessBoard({
   clearAnnotationsKey,
   onMove,
   label = 'Chessboard',
+  variantMode = false,
+  legalTargetsBySquare,
+  promotionMovesSet,
+  allowsKingPromotion = false,
+  checkSquareOverride = null,
+  hillSquares,
+  blastSquares,
+  fogVisibleSquares = null,
+  dropTargetSquares,
+  onDropSquareClick,
 }: ChessBoardProps) {
   const [selectedSquare, setSelectedSquare] = useState<Square | null>(null);
   const [focusedSquare, setFocusedSquare] = useState<Square>('e2');
@@ -290,8 +319,14 @@ export function ChessBoard({
   );
 
   const matrix = useMemo(() => extractSafeBoardMatrix(fen), [fen]);
-  const safeChess = useMemo(() => (editorOnSquareClick ? null : getSafeChess(fen)), [fen, editorOnSquareClick]);
-  const checkSquare = useMemo(() => getKingInCheckSquareSafe(safeChess), [safeChess]);
+  const safeChess = useMemo(
+    () => (editorOnSquareClick || variantMode ? null : getSafeChess(fen)),
+    [fen, editorOnSquareClick, variantMode]
+  );
+  const checkSquare = useMemo(
+    () => (variantMode ? checkSquareOverride : getKingInCheckSquareSafe(safeChess)),
+    [variantMode, checkSquareOverride, safeChess]
+  );
 
   const turnColor: 'white' | 'black' = fen.split(' ')[1] === 'b' ? 'black' : 'white';
   const opponentColor: 'white' | 'black' = turnColor === 'white' ? 'black' : 'white';
@@ -302,19 +337,35 @@ export function ChessBoard({
     (allowedColor === 'both' || allowedColor === turnColor);
 
   const threatenedSquares = useMemo(() => {
-    if (!showThreats || editorOnSquareClick) {
+    if (!showThreats || editorOnSquareClick || variantMode) {
       return new Set<Square>();
     }
     return getAttackedSquaresSafe(safeChess, opponentColor);
-  }, [safeChess, showThreats, opponentColor, editorOnSquareClick]);
+  }, [safeChess, showThreats, opponentColor, editorOnSquareClick, variantMode]);
 
   const activeSourceSquare = dragState?.moved ? dragState.from : selectedSquare;
   const legalTargets = useMemo(() => {
     if (!activeSourceSquare || !canInteractTurn) {
       return new Set<Square>();
     }
+    if (variantMode && legalTargetsBySquare) {
+      return new Set(legalTargetsBySquare.get(activeSourceSquare) ?? []);
+    }
     return new Set(getLegalTargetSquaresSafe(safeChess, activeSourceSquare));
-  }, [safeChess, activeSourceSquare, canInteractTurn]);
+  }, [safeChess, activeSourceSquare, canInteractTurn, variantMode, legalTargetsBySquare]);
+
+  const dropTargetSet = useMemo(
+    () => (dropTargetSquares && dropTargetSquares.length > 0 ? new Set(dropTargetSquares) : null),
+    [dropTargetSquares]
+  );
+  const hillSet = useMemo(
+    () => (hillSquares && hillSquares.length > 0 ? new Set(hillSquares) : null),
+    [hillSquares]
+  );
+  const blastSet = useMemo(
+    () => (blastSquares && blastSquares.length > 0 ? new Set(blastSquares) : null),
+    [blastSquares]
+  );
 
   const lastFrom =
     lastMoveUci && lastMoveUci.length >= 4 ? (lastMoveUci.slice(0, 2) as Square) : null;
@@ -406,12 +457,21 @@ export function ChessBoard({
   }
 
   function attemptMove(from: Square, to: Square): boolean {
-    const targets = new Set(getLegalTargetSquaresSafe(safeChess, from));
+    const targets =
+      variantMode && legalTargetsBySquare
+        ? new Set(legalTargetsBySquare.get(from) ?? [])
+        : new Set(getLegalTargetSquaresSafe(safeChess, from));
     if (!targets.has(to)) {
       return false;
     }
-    if (isPromotionMoveSafe(safeChess, from, to)) {
-      if (autoPromoteQueen) {
+    const isPromo = variantMode
+      ? Boolean(
+          promotionMovesSet?.has(`${from}-${to}`) ||
+            promotionMovesSet?.has(`${from}${to}`)
+        )
+      : isPromotionMoveSafe(safeChess, from, to);
+    if (isPromo) {
+      if (autoPromoteQueen && !allowsKingPromotion) {
         finalizeMove(from, to, 'q');
         return true;
       }
@@ -436,6 +496,12 @@ export function ChessBoard({
       return;
     }
     if (!canInteractTurn || pendingPromotion) {
+      return;
+    }
+    if (dropTargetSet && dropTargetSet.has(square) && onDropSquareClick) {
+      clearAnnotations();
+      setSelectedSquare(null);
+      onDropSquareClick(square);
       return;
     }
     if (pendingConfirm) {
@@ -589,7 +655,7 @@ export function ChessBoard({
     squareRefs.current.get(targetSquare)?.focus();
   }
 
-  function handlePromotionPick(piece: Exclude<PieceSymbol, 'p' | 'k'>) {
+  function handlePromotionPick(piece: Exclude<PieceSymbol, 'p'>) {
     if (!pendingPromotion) return;
     const req = pendingPromotion;
     setPendingPromotion(null);
@@ -669,7 +735,14 @@ export function ChessBoard({
               ? `var(--board-light-coord-custom, ${palette.lightCoord})`
               : `var(--board-dark-coord-custom, ${palette.darkCoord})`;
 
-            const pieceLabel = cell.piece
+            const isFogged = Boolean(fogVisibleSquares && !fogVisibleSquares.has(cell.square));
+            const isHill = Boolean(hillSet?.has(cell.square));
+            const isBlast = Boolean(blastSet?.has(cell.square));
+            const isDropTarget = Boolean(dropTargetSet?.has(cell.square));
+
+            const pieceLabel = isFogged
+              ? 'hidden by fog'
+              : cell.piece
               ? `${cell.piece.color === 'w' ? 'White' : 'Black'} ${PIECE_NAMES[cell.piece.type]}`
               : 'empty';
 
@@ -683,6 +756,8 @@ export function ChessBoard({
                 role="gridcell"
                 tabIndex={focusedSquare === cell.square ? 0 : -1}
                 data-square={cell.square}
+                data-fogged={isFogged ? 'true' : undefined}
+                data-hill={isHill ? 'true' : undefined}
                 aria-label={`${cell.square}, ${pieceLabel}`}
                 aria-pressed={isSelected}
                 onClick={() => handleSquareClick(cell.square, cell.piece)}
@@ -782,7 +857,28 @@ export function ChessBoard({
                   </span>
                 )}
 
-                {cell.piece && (
+                {isHill && (
+                  <span
+                    className="lr-hill-square pointer-events-none absolute inset-[3px] z-[2] rounded-[2px]"
+                    aria-hidden="true"
+                  />
+                )}
+
+                {isBlast && (
+                  <span
+                    className="lr-atomic-blast pointer-events-none absolute inset-0 z-[5]"
+                    aria-hidden="true"
+                  />
+                )}
+
+                {isFogged && (
+                  <span
+                    className="lr-fog-veil pointer-events-none absolute inset-0 z-[15]"
+                    aria-hidden="true"
+                  />
+                )}
+
+                {cell.piece && !isFogged && (
                   <span
                     key={`${cell.square}-${cell.piece.color}-${cell.piece.type}-${
                       lastTo === cell.square ? lastMoveUci : 's'
@@ -795,19 +891,21 @@ export function ChessBoard({
                   </span>
                 )}
 
-                {isTarget && !cell.piece && (
+                {(isTarget || isDropTarget) && (!cell.piece || isFogged) && (
                   <span
-                    className="pointer-events-none relative z-10 h-[28%] w-[28%] rounded-full"
+                    className="pointer-events-none relative z-[18] h-[28%] w-[28%] rounded-full"
                     style={{
-                      backgroundColor: isLight
+                      backgroundColor: isDropTarget
+                        ? 'var(--color-brass)'
+                        : isLight
                         ? 'var(--lr-board-dot-light, rgba(28, 22, 17, 0.30))'
                         : 'var(--lr-board-dot-dark, rgba(246, 240, 230, 0.36))',
                     }}
                   />
                 )}
-                {isTarget && cell.piece && (
+                {isTarget && cell.piece && !isFogged && (
                   <span
-                    className="pointer-events-none absolute inset-[6%] z-10 rounded-full border-[3.5px] sm:border-[4.5px]"
+                    className="pointer-events-none absolute inset-[6%] z-[18] rounded-full border-[3.5px] sm:border-[4.5px]"
                     style={{
                       borderColor: isLight
                         ? 'var(--lr-board-ring-light, rgba(28, 22, 17, 0.36))'
@@ -918,19 +1016,19 @@ export function ChessBoard({
             <p className="mb-3 text-center text-sm font-medium text-[var(--color-ivory)]">
               Promote pawn to
             </p>
-            <div className="grid grid-cols-4 gap-2">
-              {PROMOTION_OPTIONS.map((opt) => (
+            <div className={`grid gap-2 ${allowsKingPromotion ? 'grid-cols-5' : 'grid-cols-4'}`}>
+              {(allowsKingPromotion ? PROMOTION_OPTIONS_WITH_KING : PROMOTION_OPTIONS).map((opt) => (
                 <button
                   key={opt.piece}
                   type="button"
                   onClick={() => handlePromotionPick(opt.piece)}
                   aria-label={`Promote to ${opt.label}`}
-                  className="flex flex-col items-center gap-1 rounded border border-[var(--color-parlor-border)] bg-[var(--color-parlor-elevated)] p-2 hover:border-[var(--color-brass)]"
+                  className="lr-card-btn-3d flex flex-col items-center gap-1 rounded-lg p-2"
                 >
                   <ChessPiece
                     type={opt.piece}
                     color={pendingPromotion.color}
-                    className="h-10 w-10"
+                    className="h-9 w-9"
                   />
                   <span className="text-[11px] text-[var(--color-ivory-muted)]">{opt.label}</span>
                 </button>

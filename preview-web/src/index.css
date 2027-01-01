@@ -957,14 +957,14 @@ html[data-theme-variant="lavender-light"] {
 
 .lr-bevel-card {
   border: 1px solid var(--color-parlor-border);
-  background-color: var(--color-parlor-surface);
-  box-shadow: var(--lr-card-shadow);
+  background: var(--lr-bevel-card-bg);
+  box-shadow: var(--lr-bevel-card-shadow);
 }
 
 .lr-bevel-elevated {
   border: 1px solid var(--color-parlor-border-strong);
-  background-color: var(--color-parlor-elevated);
-  box-shadow: var(--lr-elevated-shadow);
+  background: var(--lr-bevel-elev-bg);
+  box-shadow: var(--lr-bevel-elev-shadow);
 }
 
 .lr-spotlight-card {
@@ -1045,13 +1045,15 @@ html[data-theme-variant="lavender-light"] {
 .lr-press {
   transition:
     transform var(--lr-dur-fast) var(--lr-ease-out),
+    box-shadow var(--lr-dur-fast) var(--lr-ease-out),
+    filter var(--lr-dur-fast) var(--lr-ease-out),
     background-color var(--lr-dur-fast) var(--lr-ease-out),
     border-color var(--lr-dur-fast) var(--lr-ease-out),
     color var(--lr-dur-fast) var(--lr-ease-out);
 }
 
 .lr-press:active:not(:disabled) {
-  transform: scale(0.985);
+  transform: translateY(1px) scale(0.985);
 }
 
 .lr-board-frame {
@@ -1211,7 +1213,14 @@ html[data-theme-variant="lavender-light"] {
 @media (forced-colors: active) {
   .lr-bevel-card,
   .lr-bevel-elevated,
-  .lr-board-frame {
+  .lr-board-frame,
+  .lr-header-rail,
+  .lr-nav-well,
+  .lr-card-btn-3d,
+  .lr-keycap-primary,
+  .lr-keycap-secondary,
+  .lr-keycap-chip,
+  .lr-keycap-danger {
     border: 1px solid CanvasText;
     box-shadow: none;
   }
@@ -1354,6 +1363,43 @@ html[data-theme-variant="lavender-light"] {
     var(--color-brass) 54%,
     color-mix(in srgb, var(--color-brass) 58%, black) 100%
   );
+  --lr-bevel-card-bg: linear-gradient(
+    168deg,
+    color-mix(in srgb, var(--color-parlor-surface) 94%, white) 0%,
+    var(--color-parlor-surface) 58%,
+    color-mix(in srgb, var(--color-parlor-elevated) 72%, var(--color-parlor-surface)) 100%
+  );
+  --lr-bevel-card-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.82),
+    inset 0 -1px 0 color-mix(in srgb, var(--color-ivory) 9%, transparent),
+    0 2px 0 color-mix(in srgb, var(--color-ivory) 8%, transparent),
+    0 8px 20px color-mix(in srgb, var(--color-ivory) 10%, transparent);
+  --lr-bevel-elev-bg: linear-gradient(
+    172deg,
+    color-mix(in srgb, var(--color-parlor-surface) 76%, var(--color-parlor-elevated)) 0%,
+    var(--color-parlor-elevated) 100%
+  );
+  --lr-bevel-elev-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.85),
+    inset 0 -1px 0 color-mix(in srgb, var(--color-ivory) 12%, transparent),
+    0 3px 0 color-mix(in srgb, var(--color-ivory) 10%, transparent),
+    0 12px 26px color-mix(in srgb, var(--color-ivory) 14%, transparent);
+  --lr-header-bg: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--color-parlor-surface) 95%, white) 0%,
+    color-mix(in srgb, var(--color-parlor-shell) 94%, transparent) 100%
+  );
+  --lr-header-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.90),
+    inset 0 -1px 0 color-mix(in srgb, var(--color-brass) 22%, var(--color-parlor-border)),
+    0 4px 16px color-mix(in srgb, var(--color-ivory) 11%, transparent);
+  --lr-keycap-danger-bg: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--color-crimson-accent) 82%, white) 0%,
+    var(--color-crimson-accent) 56%,
+    color-mix(in srgb, var(--color-crimson-accent) 78%, black) 100%
+  );
+  --lr-keycap-danger-lip: color-mix(in srgb, var(--color-crimson-accent) 52%, black);
 }
 
 html.dark {
@@ -1439,6 +1485,44 @@ html.dark {
     var(--color-brass) 52%,
     color-mix(in srgb, var(--color-brass) 52%, black) 100%
   );
+  --lr-bevel-card-bg: linear-gradient(
+    168deg,
+    color-mix(in srgb, var(--color-parlor-elevated) 78%, var(--color-parlor-surface)) 0%,
+    var(--color-parlor-surface) 58%,
+    color-mix(in srgb, var(--color-parlor-bg) 82%, black) 100%
+  );
+  --lr-bevel-card-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--color-ivory) 10%, transparent),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.48),
+    0 2px 0 rgba(0, 0, 0, 0.40),
+    0 10px 24px rgba(0, 0, 0, 0.42);
+  --lr-bevel-elev-bg: linear-gradient(
+    172deg,
+    color-mix(in srgb, var(--color-parlor-elevated) 92%, white) 0%,
+    var(--color-parlor-elevated) 55%,
+    var(--color-parlor-surface) 100%
+  );
+  --lr-bevel-elev-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--color-ivory) 12%, transparent),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.56),
+    0 3px 0 rgba(0, 0, 0, 0.48),
+    0 12px 28px rgba(0, 0, 0, 0.50);
+  --lr-header-bg: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--color-parlor-elevated) 92%, transparent) 0%,
+    color-mix(in srgb, var(--color-parlor-shell) 94%, transparent) 100%
+  );
+  --lr-header-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--color-ivory) 11%, transparent),
+    inset 0 -1px 0 color-mix(in srgb, var(--color-brass) 24%, var(--color-parlor-border)),
+    0 6px 20px rgba(0, 0, 0, 0.48);
+  --lr-keycap-danger-bg: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--color-crimson-accent) 80%, white) 0%,
+    var(--color-crimson-accent) 52%,
+    color-mix(in srgb, var(--color-crimson-accent) 72%, black) 100%
+  );
+  --lr-keycap-danger-lip: color-mix(in srgb, var(--color-crimson-accent) 46%, black);
 }
 
 .lr-chassis-3d {
@@ -1633,6 +1717,210 @@ html.dark {
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.42),
     0 2px 0 var(--lr-keycap-primary-lip);
+}
+
+/* Header Lacquered 3D Rail & Recessed Nav Trough */
+.lr-header-rail {
+  background: var(--lr-header-bg);
+  border-bottom: 1px solid color-mix(in srgb, var(--color-brass) 22%, var(--color-parlor-border-strong));
+  box-shadow: var(--lr-header-shadow);
+}
+
+.lr-nav-well {
+  background: var(--lr-well-bg);
+  border: 1px solid var(--color-parlor-border);
+  box-shadow: var(--lr-well-shadow);
+}
+
+/* Calm variant of primary keycap (no continuous beam sweep) for header & segmented toggles */
+.lr-keycap-primary-calm {
+  position: relative;
+  background: var(--lr-keycap-primary-bg);
+  color: var(--lr-keycap-primary-ink);
+  border: 1px solid color-mix(in srgb, var(--color-brass) 50%, white);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.46),
+    0 2.5px 0 var(--lr-keycap-primary-lip),
+    0 6px 14px color-mix(in srgb, var(--color-brass) 24%, rgba(0, 0, 0, 0.24));
+  transition: transform 110ms var(--lr-ease-out), box-shadow 110ms var(--lr-ease-out), filter 150ms ease;
+}
+
+.lr-keycap-primary-calm:hover:not(:disabled) {
+  filter: brightness(1.06);
+  transform: translateY(-0.5px);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.56),
+    0 3px 0 var(--lr-keycap-primary-lip),
+    0 8px 18px color-mix(in srgb, var(--color-brass) 30%, rgba(0, 0, 0, 0.28));
+}
+
+.lr-keycap-primary-calm:active:not(:disabled) {
+  transform: translateY(2px);
+  box-shadow:
+    inset 0 1px 2px rgba(0, 0, 0, 0.24),
+    0 0.5px 0 var(--lr-keycap-primary-lip);
+}
+
+.lr-keycap-primary-calm:disabled {
+  box-shadow: none;
+}
+
+/* Subtle tactile hover keycap for inactive header nav links */
+.lr-keycap-nav-idle {
+  color: var(--color-ivory-muted);
+  border: 1px solid transparent;
+  transition:
+    transform 110ms var(--lr-ease-out),
+    background 140ms ease,
+    border-color 140ms ease,
+    box-shadow 140ms ease,
+    color 140ms ease;
+}
+
+.lr-keycap-nav-idle:hover:not(:disabled) {
+  color: var(--color-ivory);
+  background: var(--lr-keycap-sec-bg);
+  border-color: var(--color-parlor-border-strong);
+  box-shadow:
+    inset 0 1px 0 var(--color-parlor-highlight),
+    0 2px 0 var(--lr-keycap-sec-lip);
+}
+
+.lr-keycap-nav-idle:active:not(:disabled) {
+  transform: translateY(1px);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.22);
+}
+
+/* Raised 3D Crimson Keycap for destructive confirmations */
+.lr-keycap-danger {
+  background: var(--lr-keycap-danger-bg);
+  color: #ffffff;
+  border: 1px solid color-mix(in srgb, var(--color-crimson-accent) 46%, white);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.40),
+    0 3px 0 var(--lr-keycap-danger-lip),
+    0 8px 18px rgba(0, 0, 0, 0.28);
+  transition: transform 110ms var(--lr-ease-out), box-shadow 110ms var(--lr-ease-out), filter 150ms ease;
+}
+
+.lr-keycap-danger:hover:not(:disabled) {
+  filter: brightness(1.06);
+  transform: translateY(-1px);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.50),
+    0 4px 0 var(--lr-keycap-danger-lip),
+    0 10px 22px rgba(0, 0, 0, 0.32);
+}
+
+.lr-keycap-danger:active:not(:disabled) {
+  transform: translateY(2px);
+  box-shadow:
+    inset 0 1px 2px rgba(0, 0, 0, 0.28),
+    0 1px 0 var(--lr-keycap-danger-lip);
+}
+
+.lr-keycap-danger:disabled {
+  box-shadow: none;
+}
+
+.lr-keycap-muted {
+  color: var(--color-ivory-muted);
+}
+
+.lr-keycap-muted:hover:not(:disabled) {
+  color: var(--color-ivory);
+}
+
+.lr-keycap-danger-outline {
+  color: var(--color-crimson-accent);
+  border-color: color-mix(in srgb, var(--color-crimson-accent) 48%, var(--color-parlor-border));
+}
+
+.lr-keycap-danger-outline:hover:not(:disabled) {
+  color: var(--color-crimson-accent);
+  border-color: var(--color-crimson-accent);
+}
+
+/* Tactile 3D Swatch / Selector Cards (Theme, Board Palette, Piece Style, Mobile Tools) */
+.lr-card-btn-3d {
+  background: var(--lr-keycap-sec-bg);
+  border: 1px solid var(--color-parlor-border-strong);
+  box-shadow:
+    inset 0 1px 0 var(--color-parlor-highlight),
+    0 3px 0 var(--lr-keycap-sec-lip),
+    0 6px 14px color-mix(in srgb, var(--color-ivory) 8%, transparent);
+  transition:
+    transform 120ms var(--lr-ease-out),
+    box-shadow 120ms var(--lr-ease-out),
+    border-color 140ms ease,
+    background 140ms ease;
+}
+
+html.dark .lr-card-btn-3d {
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--color-ivory) 10%, transparent),
+    0 3px 0 rgba(0, 0, 0, 0.56),
+    0 8px 18px rgba(0, 0, 0, 0.36);
+}
+
+.lr-card-btn-3d:hover:not(:disabled) {
+  transform: translateY(-2px);
+  border-color: color-mix(in srgb, var(--color-brass) 65%, var(--color-parlor-border-strong));
+  box-shadow:
+    inset 0 1px 0 var(--color-parlor-highlight),
+    0 5px 0 var(--lr-keycap-sec-lip),
+    0 12px 22px color-mix(in srgb, var(--color-brass) 16%, rgba(0, 0, 0, 0.16));
+}
+
+html.dark .lr-card-btn-3d:hover:not(:disabled) {
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--color-ivory) 15%, transparent),
+    0 5px 0 rgba(0, 0, 0, 0.60),
+    0 12px 26px rgba(0, 0, 0, 0.48);
+}
+
+.lr-card-btn-3d:active:not(:disabled) {
+  transform: translateY(2px);
+  box-shadow:
+    inset 0 2px 4px rgba(0, 0, 0, 0.22),
+    0 1px 0 var(--lr-keycap-sec-lip);
+}
+
+.lr-card-btn-3d[data-active="true"] {
+  background: linear-gradient(
+    170deg,
+    color-mix(in srgb, var(--color-brass) 22%, var(--color-parlor-surface)) 0%,
+    color-mix(in srgb, var(--color-brass) 11%, var(--color-parlor-elevated)) 100%
+  );
+  border-color: var(--color-brass);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    0 3px 0 color-mix(in srgb, var(--color-brass) 52%, black),
+    0 0 0 1px color-mix(in srgb, var(--color-brass) 45%, transparent),
+    0 10px 22px color-mix(in srgb, var(--color-brass) 24%, rgba(0, 0, 0, 0.18));
+}
+
+/* Embossed tactile emblem medallion for brand mark */
+.lr-brand-medallion {
+  background: var(--lr-medallion-bg);
+  border: 1px solid color-mix(in srgb, var(--color-brass) 40%, var(--color-parlor-border));
+  box-shadow:
+    inset 0 1px 0 var(--color-parlor-highlight),
+    0 2.5px 0 var(--lr-keycap-sec-lip),
+    0 6px 14px color-mix(in srgb, var(--color-brass) 18%, rgba(0, 0, 0, 0.18));
+  transition: transform 130ms var(--lr-ease-out), box-shadow 130ms var(--lr-ease-out), border-color 140ms ease;
+}
+
+button:hover .lr-brand-medallion {
+  transform: translateY(-1px);
+  border-color: color-mix(in srgb, var(--color-brass) 70%, transparent);
+}
+
+button:active .lr-brand-medallion {
+  transform: translateY(1.5px);
+  box-shadow:
+    inset 0 1px 2px rgba(0, 0, 0, 0.22),
+    0 0.5px 0 var(--lr-keycap-sec-lip);
 }
 
 /* Machined 3D Elo Slider Upgrade */
@@ -2071,6 +2359,128 @@ html:not(.dark) .lr-mote {
 [data-motion="instant"] .lr-astro-diamond,
 [data-low-battery="true"] .lr-astro-diamond {
   transform: rotate(45deg) !important;
+}
+
+/* ============================================================================
+ * Strictly Flat 2D Chess Variant Overlays (Fog, Hill, Blast, Variant Badge)
+ * Zero perspective / tilt / 3D transforms inside chessboard square grid.
+ * ========================================================================== */
+.lr-hill-square {
+  border: 2px dashed color-mix(in srgb, var(--color-brass) 82%, transparent);
+  background: color-mix(in srgb, var(--color-brass) 16%, transparent);
+}
+
+.lr-atomic-blast {
+  background: radial-gradient(
+    circle at center,
+    color-mix(in srgb, var(--color-crimson-accent) 72%, transparent) 0%,
+    color-mix(in srgb, var(--color-brass) 38%, transparent) 55%,
+    transparent 82%
+  );
+  animation: lr-blast-flash 520ms var(--lr-ease-out) both;
+}
+
+@keyframes lr-blast-flash {
+  0% {
+    opacity: 0.95;
+  }
+  100% {
+    opacity: 0.42;
+  }
+}
+
+.lr-fog-veil {
+  background: color-mix(in srgb, var(--color-parlor-bg) 82%, var(--color-parlor-shell));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-ivory) 10%, transparent);
+}
+
+html:not(.dark) .lr-fog-veil {
+  background: color-mix(in srgb, var(--color-parlor-elevated) 84%, var(--color-ivory));
+}
+
+.lr-variant-badge {
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--color-brass) 24%, var(--color-parlor-surface)) 0%,
+    color-mix(in srgb, var(--color-brass) 12%, var(--color-parlor-elevated)) 100%
+  );
+  border: 1px solid color-mix(in srgb, var(--color-brass) 52%, var(--color-parlor-border));
+  color: var(--color-brass-text);
+  box-shadow:
+    inset 0 1px 0 var(--color-parlor-highlight),
+    0 1.5px 0 color-mix(in srgb, var(--color-brass) 30%, transparent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lr-atomic-blast {
+    animation: none !important;
+    opacity: 0.48;
+  }
+}
+
+[data-motion="instant"] .lr-atomic-blast,
+[data-low-battery="true"] .lr-atomic-blast {
+  animation: none !important;
+  opacity: 0.48;
+}
+
+@media (forced-colors: active) {
+  .lr-hill-square {
+    border: 2px dashed Highlight;
+    background: transparent;
+  }
+  .lr-atomic-blast {
+    outline: 2px solid Mark;
+    outline-offset: -2px;
+    background: transparent;
+  }
+  .lr-fog-veil {
+    background: repeating-linear-gradient(
+      45deg,
+      Canvas 0px,
+      Canvas 4px,
+      GrayText 4px,
+      GrayText 6px
+    );
+    opacity: 0.72;
+  }
+  .lr-variant-badge {
+    border: 1px solid CanvasText;
+    background: Canvas;
+    color: CanvasText;
+    box-shadow: none;
+  }
+  .lr-setup-popover {
+    border: 1px solid CanvasText;
+    background: Canvas;
+    color: CanvasText;
+    box-shadow: none;
+  }
+}
+
+@keyframes lr-popover-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.lr-setup-popover {
+  border: 1px solid var(--color-parlor-border-strong);
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--color-parlor-elevated) 98%, #ffffff 2%) 0%,
+    var(--color-parlor-surface) 100%
+  );
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--color-ivory) 10%, transparent),
+    0 18px 38px -10px color-mix(in srgb, #000000 62%, transparent),
+    0 6px 14px -4px color-mix(in srgb, #000000 38%, transparent);
+  animation: lr-popover-in 140ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 @media print {

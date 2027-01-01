@@ -65,6 +65,14 @@ export const PARLOR_BOTS: ParlorBot[] = [
     skillHint: 0,
   },
   {
+    id: 'bot_elias',
+    name: 'Elias',
+    elo: 900,
+    engine: 'maia3',
+    style: 'Keeps pieces defended and waits patiently for stray blunders.',
+    skillHint: 0,
+  },
+  {
     id: 'bot_clara',
     name: 'Clara',
     elo: 1000,
@@ -97,6 +105,14 @@ export const PARLOR_BOTS: ParlorBot[] = [
     skillHint: 0,
   },
   {
+    id: 'bot_juno',
+    name: 'Juno',
+    elo: 1600,
+    engine: 'maia3',
+    style: 'Opens diagonals early and launches bold kingside sacrifices.',
+    skillHint: 0,
+  },
+  {
     id: 'bot_nadia',
     name: 'Nadia',
     elo: 1700,
@@ -118,6 +134,14 @@ export const PARLOR_BOTS: ParlorBot[] = [
     elo: 2100,
     engine: 'maia3',
     style: 'Dynamic calculator comfortable with imbalanced positions.',
+    skillHint: 0,
+  },
+  {
+    id: 'bot_corvus',
+    name: 'Corvus',
+    elo: 2250,
+    engine: 'maia3',
+    style: 'Trades into razor-thin endgames and converts small edges.',
     skillHint: 0,
   },
   {

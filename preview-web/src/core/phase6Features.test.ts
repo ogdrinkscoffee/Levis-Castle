@@ -15,9 +15,14 @@ import {
 } from './trainingDrills';
 import {
   addStudyChapter,
+  buildSampleRepertoireStudies,
   createStudyCollection,
   deleteStudyChapter,
+  duplicateStudyCollection,
   exportStudyToPgn,
+  importPgnIntoChapters,
+  renameStudyCollection,
+  updateStudyChapter,
 } from './studies';
 import { Chess } from 'chess.js';
 
@@ -94,16 +99,61 @@ test('endgame drills are legal FENs and vision prompt computes exact square colo
   assert.equal(vp.expectedColor, 'dark');
 });
 
-test('study collections support add/delete chapter and PGN export', () => {
+test('study collections support add/edit/rename/duplicate/delete, sample repertoire, and PGN roundtrip', () => {
   let study = createStudyCollection('Italian Notes', 'Core ideas');
+  assert.equal(study.name, 'Italian Notes');
+  assert.equal(typeof study.createdAt, 'number');
+  assert.equal(typeof study.updatedAt, 'number');
+
   study = addStudyChapter(study, {
-    title: 'Starting Position',
+    title: 'Giuoco Piano',
     fen: new Chess().fen(),
+    pgn: '1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5',
     notes: 'Control the center',
+    tags: ['opening', 'C50'],
+    pieceStyle: 'chessnut',
   });
   assert.equal(study.chapters.length, 1);
-  const pgn = exportStudyToPgn(study);
-  assert.ok(pgn.includes('Control the center'));
+
+  study = renameStudyCollection(study, 'Italian Repertoire');
+  assert.equal(study.name, 'Italian Repertoire');
+  assert.equal(study.title, 'Italian Repertoire');
+
+  study = updateStudyChapter(study, study.chapters[0].id, {
+    notes: 'Control the center and prepare d4',
+    tags: ['opening', 'C50', 'center'],
+  });
+
+  const copy = duplicateStudyCollection(study);
+  assert.notEqual(copy.id, study.id);
+  assert.equal(copy.name, 'Italian Repertoire (Copy)');
+  assert.equal(copy.chapters.length, 1);
+  assert.notEqual(copy.chapters[0].id, study.chapters[0].id);
+
+  // Roundtrip export -> multi-game import preserves title, FEN, PGN moves, notes, and tags
+  const exported = exportStudyToPgn(study);
+  assert.ok(exported.includes('Control the center and prepare d4'));
+  assert.ok(exported.includes('[PieceStyle "chessnut"]'));
+  const reimported = importPgnIntoChapters(exported);
+  assert.equal(reimported.error, undefined);
+  assert.equal(reimported.chapters.length, 1);
+  assert.equal(reimported.chapters[0].title, 'Giuoco Piano');
+  assert.ok(reimported.chapters[0].pgn.includes('3. Bc4 Bc5'));
+  assert.ok(reimported.chapters[0].notes.includes('prepare d4'));
+  assert.ok(reimported.chapters[0].tags.includes('C50'));
+
+  // All sample repertoire studies must be strictly legal FEN + PGN moves
+  const samples = buildSampleRepertoireStudies();
+  assert.equal(samples.length, 4);
+  for (const s of samples) {
+    assert.equal(s.isSample, true);
+    assert.ok(s.chapters.length >= 2);
+    const pgnOut = exportStudyToPgn(s);
+    const check = importPgnIntoChapters(pgnOut);
+    assert.equal(check.error, undefined);
+    assert.equal(check.chapters.length, s.chapters.length);
+  }
+
   study = deleteStudyChapter(study, study.chapters[0].id);
   assert.equal(study.chapters.length, 0);
 });

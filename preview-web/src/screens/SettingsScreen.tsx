@@ -138,7 +138,7 @@ export function SettingsScreen({
 
           {/* Dedicated Mode Switcher: Dark / Light */}
           <div
-            className="inline-flex self-start sm:self-auto rounded-lg border border-[var(--color-parlor-border-strong)] bg-[var(--color-parlor-elevated)] p-1 gap-1"
+            className="lr-nav-well inline-flex self-start sm:self-auto rounded-xl p-1 gap-1"
             role="group"
             aria-label="Color mode"
           >
@@ -154,10 +154,10 @@ export function SettingsScreen({
                   colorMode: 'dark',
                 });
               }}
-              className={`lr-press inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition-all ${
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold ${
                 currentMode === 'dark'
-                  ? 'bg-[var(--color-brass)] text-[var(--color-brass-ink)] shadow-sm'
-                  : 'text-[var(--color-ivory-muted)] hover:text-[var(--color-ivory)]'
+                  ? 'lr-keycap-primary-calm'
+                  : 'lr-keycap-nav-idle'
               }`}
             >
               <Moon className="h-3.5 w-3.5" aria-hidden="true" />
@@ -175,10 +175,10 @@ export function SettingsScreen({
                   colorMode: 'light',
                 });
               }}
-              className={`lr-press inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition-all ${
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold ${
                 currentMode === 'light'
-                  ? 'bg-[var(--color-brass)] text-[var(--color-brass-ink)] shadow-sm'
-                  : 'text-[var(--color-ivory-muted)] hover:text-[var(--color-ivory)]'
+                  ? 'lr-keycap-primary-calm'
+                  : 'lr-keycap-nav-idle'
               }`}
             >
               <Sun className="h-3.5 w-3.5" aria-hidden="true" />
@@ -216,11 +216,8 @@ export function SettingsScreen({
                     customThemeActive: false,
                   });
                 }}
-                className={`lr-press relative flex flex-col rounded-xl border p-2.5 text-left transition-all ${
-                  active
-                    ? 'border-[var(--color-brass)] bg-[var(--color-brass-dim)] ring-2 ring-[var(--color-brass)]'
-                    : 'border-[var(--color-parlor-border)] bg-[var(--color-parlor-bg)] hover:border-[var(--color-brass)]'
-                }`}
+                data-active={active ? 'true' : 'false'}
+                className="lr-card-btn-3d relative flex flex-col rounded-xl p-2.5 text-left"
               >
                 {/* Mini Chrome + Paired 2x2 Board + Piece Preview */}
                 <div
@@ -406,10 +403,10 @@ export function SettingsScreen({
                 aria-pressed={isMatch}
                 data-testid="board-choice-match"
                 onClick={() => onUpdateSettings({ ...s, boardPalette: 'match' })}
-                className={`lr-press inline-flex h-8 shrink-0 items-center whitespace-nowrap rounded-lg border px-3 text-xs font-semibold transition-colors ${
+                className={`inline-flex h-8 shrink-0 items-center whitespace-nowrap rounded-lg px-3 text-xs font-semibold ${
                   isMatch
-                    ? 'border-[var(--color-brass)] bg-[var(--color-brass)] text-[var(--color-brass-ink)]'
-                    : 'border-[var(--color-parlor-border-strong)] bg-[var(--color-parlor-bg)] text-[var(--color-ivory)] hover:border-[var(--color-brass)]'
+                    ? 'lr-keycap-primary-calm'
+                    : 'lr-keycap-secondary'
                 }`}
               >
                 Match theme
@@ -429,11 +426,8 @@ export function SettingsScreen({
                 aria-checked={active}
                 data-testid={`board-choice-${theme.id}`}
                 onClick={() => onUpdateSettings({ ...s, boardPalette: theme.id })}
-                className={`lr-press flex flex-col items-center gap-1.5 rounded-lg border p-2 transition-all ${
-                  active
-                    ? 'border-[var(--color-brass)] bg-[var(--color-brass-dim)] ring-2 ring-[var(--color-brass)]'
-                    : 'border-[var(--color-parlor-border)] bg-[var(--color-parlor-bg)] hover:border-[var(--color-brass)]'
-                }`}
+                data-active={active ? 'true' : 'false'}
+                className="lr-card-btn-3d flex flex-col items-center gap-1.5 rounded-xl p-2"
               >
                 <div
                   className="grid h-10 w-10 grid-cols-2 overflow-hidden rounded border border-black/30 shadow-inner"
@@ -475,11 +469,8 @@ export function SettingsScreen({
                 aria-checked={active}
                 data-testid={`piece-style-${style.id}`}
                 onClick={() => onUpdateSettings({ ...s, pieceStyle: style.id })}
-                className={`lr-press relative flex flex-col gap-2.5 rounded-xl border p-3 text-left transition-all ${
-                  active
-                    ? 'border-[var(--color-brass)] bg-[var(--color-brass-dim)] ring-2 ring-[var(--color-brass)]'
-                    : 'border-[var(--color-parlor-border)] bg-[var(--color-parlor-bg)] hover:border-[var(--color-brass)]'
-                }`}
+                data-active={active ? 'true' : 'false'}
+                className="lr-card-btn-3d relative flex flex-col gap-2.5 rounded-xl p-3 text-left"
               >
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-sm font-semibold text-[var(--color-ivory)]">
@@ -550,10 +541,10 @@ export function SettingsScreen({
                   key={spd}
                   type="button"
                   onClick={() => onUpdateSettings({ ...s, animationSpeed: spd })}
-                  className={`lr-press min-h-[34px] rounded-md border px-2 text-xs font-semibold capitalize ${
+                  className={`min-h-[34px] rounded-lg px-2.5 text-xs font-semibold capitalize ${
                     s.animationSpeed === spd
-                      ? 'border-[var(--color-brass)] bg-[var(--color-brass)] text-[var(--color-brass-ink)]'
-                      : 'border-[var(--color-parlor-border)] bg-[var(--color-parlor-bg)] text-[var(--color-ivory)] hover:border-[var(--color-brass)]'
+                      ? 'lr-keycap-primary-calm'
+                      : 'lr-keycap-chip'
                   }`}
                 >
                   {spd}
@@ -649,15 +640,15 @@ export function SettingsScreen({
             <button
               type="button"
               onClick={onOpenLicenses}
-              className="lr-press inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[var(--color-parlor-border-strong)] bg-[var(--color-parlor-elevated)] px-3 text-xs font-medium text-[var(--color-ivory)] hover:border-[var(--color-brass)]"
+              className="lr-keycap-secondary inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-3 text-xs font-semibold"
             >
-              <Scale className="h-3.5 w-3.5" aria-hidden="true" />
+              <Scale className="h-3.5 w-3.5 text-[var(--color-brass-text)]" aria-hidden="true" />
               About &amp; Notices
             </button>
             <button
               type="button"
               onClick={() => setResetOpen((prev) => !prev)}
-              className="lr-press inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[var(--color-parlor-border)] bg-[var(--color-parlor-bg)] px-3 text-xs font-medium text-[var(--color-ivory-muted)] hover:border-[var(--color-crimson-accent)] hover:text-[var(--color-crimson-accent)]"
+              className="lr-keycap-secondary lr-keycap-danger-outline inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-3 text-xs font-semibold"
             >
               <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
               Reset game data
@@ -690,7 +681,7 @@ export function SettingsScreen({
                   setResetOpen(false);
                   onWipeAllData();
                 }}
-                className="lr-press inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-[var(--color-crimson-accent)] px-4 text-xs font-semibold text-white disabled:opacity-30"
+                className="lr-keycap-danger inline-flex min-h-[40px] items-center gap-1.5 rounded-lg px-4 text-xs font-semibold disabled:opacity-30"
               >
                 <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                 Reset game data

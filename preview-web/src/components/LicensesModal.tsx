@@ -90,6 +90,20 @@ const LIBRARY_NOTICES: ReadonlyArray<LibraryNotice> = [
     source: 'https://github.com/lucide-icons/lucide',
   },
   {
+    name: 'Classic chess pieces (Crescent-Finial Staunton)',
+    license: 'GPL-2.0-or-later / CC-BY-SA-4.0',
+    scope: 'Default inline SVG piece set derived from cburnett with symmetrical crescent-finial Kings',
+    copyright: 'Colin M.L. Burnett & Lichess contributors',
+    source: 'https://github.com/lichess-org/lila/tree/master/public/piece/cburnett',
+  },
+  {
+    name: 'Royal chess pieces',
+    license: 'AGPL-3.0-or-later',
+    scope: 'Original inline SVG parlor piece set with crescent-finial Kings',
+    copyright: "Levi's Castle contributors",
+    source: REPO_SOURCE_URL,
+  },
+  {
     name: 'Chessnut chess pieces',
     license: 'Apache-2.0',
     scope: 'Chess piece artwork (adapted with crescent-finial Kings, diagonal Bishop mitres, theme colors & shading)',
@@ -120,6 +134,14 @@ const LIBRARY_NOTICES: ReadonlyArray<LibraryNotice> = [
     copyright: 'Maurizio Monge',
     source: 'https://github.com/maurimo/chess-art',
     licenseUrl: '/pieces/spatial/LICENSE',
+  },
+  {
+    name: 'Lichess Puzzle Database',
+    license: 'CC0-1.0',
+    scope: '1,000 bundled rated chess puzzles sharded by rating band under /puzzles/ (pre-converted JSON workflow inspired by statico/chess-puzzles)',
+    copyright: 'Lichess.org contributors (Public Domain Dedication)',
+    source: 'https://database.lichess.org/#puzzles',
+    licenseUrl: 'https://creativecommons.org/publicdomain/zero/1.0/',
   },
 ];
 

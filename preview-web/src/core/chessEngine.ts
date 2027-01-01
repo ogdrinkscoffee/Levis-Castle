@@ -47,6 +47,8 @@ export interface PlayedMoveRecord {
   uci: string;
   promotion?: PieceSymbol;
   captured?: PieceSymbol;
+  dropPiece?: PieceSymbol;
+  blastSquares?: Square[];
   beforeFen: string;
   afterFen: string;
 }

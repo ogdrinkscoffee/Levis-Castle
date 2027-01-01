@@ -33,3 +33,6 @@ key.properties
 
 # Local neural model weights (user-supplied at runtime; never commit)
 *.onnx
+
+# Raw giant Lichess puzzle database dumps (build shards with scripts/build-puzzles.mjs)
+lichess_db_puzzle.csv*

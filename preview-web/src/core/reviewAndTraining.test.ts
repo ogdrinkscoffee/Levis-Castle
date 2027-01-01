@@ -121,3 +121,65 @@ test('puzzle and opening pack parsers validate chess legality strictly', () => {
   assert.equal(parsedOpenings.items[0].eco, 'C60');
   assert.deepEqual(parsedOpenings.items[0].movesSan, ['e4', 'e5', 'Nf3', 'Nc6', 'Bb5']);
 });
+
+test('parsePuzzlePackFile supports wrapped JSON, NDJSON/JSONL, Lichess CSV, and diagnostics', () => {
+  const wrapped = JSON.stringify({
+    puzzles: [
+      {
+        id: 'wrap_1',
+        fen: '6k1/5ppp/8/8/8/8/5PPP/4R1K1 w - - 0 1',
+        moves: ['e1e8'],
+        rating: 1100,
+        themes: ['backRankMate'],
+      },
+      {
+        id: 'wrap_bad_fen',
+        fen: 'not-a-fen',
+        moves: ['e2e4'],
+      },
+    ],
+  });
+  const resWrapped = parsePuzzlePackFile(wrapped, 'wrapped.json');
+  assert.equal(resWrapped.format, 'json-wrapped');
+  assert.equal(resWrapped.items.length, 1);
+  assert.equal(resWrapped.rejectedCount, 1);
+  assert.match(resWrapped.errors[0] ?? '', /Item #2.*invalid FEN/i);
+
+  const ndjson = [
+    JSON.stringify({
+      id: 'nd_1',
+      fen: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1',
+      moves: ['e2e4', 'e7e5'],
+      rating: 1350,
+      themes: ['opening'],
+      openingTags: ['Kings_Pawn'],
+    }),
+    '{bad-json',
+    JSON.stringify({
+      id: 'nd_bad_move',
+      fen: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1',
+      moves: ['e2e5'],
+    }),
+  ].join('\n');
+  const resNdjson = parsePuzzlePackFile(ndjson, 'pack.ndjson');
+  assert.equal(resNdjson.format, 'ndjson');
+  assert.equal(resNdjson.items.length, 1);
+  assert.equal(resNdjson.rejectedCount, 2);
+  assert.deepEqual(resNdjson.items[0].openingTags, ['Kings_Pawn']);
+  assert.match(resNdjson.errors[0] ?? '', /Line 2/i);
+  assert.match(resNdjson.errors[1] ?? '', /Line 3.*illegal move/i);
+
+  const csv = [
+    'PuzzleId,FEN,Moves,Rating,RatingDeviation,Popularity,NbPlays,Themes,GameUrl,OpeningTags',
+    'csv01,8/p1p4p/4Pk2/2PP1p1P/1r3r2/5B2/P3RK2/8 b - - 3 38,f6e7 d5d6 c7d6 c5d6 e7d6 e6e7,1189,75,92,4500,endgame advancedPawn,https://lichess.org/training/csv01,Endgame_Study',
+    'csv02,bad-fen,e2e4 e7e5,1400,80,80,900,fork,https://lichess.org/training/csv02,',
+  ].join('\n');
+  const resCsv = parsePuzzlePackFile(csv, 'lichess.csv');
+  assert.equal(resCsv.format, 'csv');
+  assert.equal(resCsv.items.length, 1);
+  assert.equal(resCsv.rejectedCount, 1);
+  assert.equal(resCsv.items[0].id, 'csv01');
+  assert.deepEqual(resCsv.items[0].openingTags, ['Endgame_Study']);
+  assert.match(resCsv.errors[0] ?? '', /Line 3.*invalid FEN/i);
+});
+

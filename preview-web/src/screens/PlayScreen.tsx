@@ -4,6 +4,7 @@ import {
   Activity,
   AlertTriangle,
   BarChart3,
+  BookMarked,
   Camera,
   Download,
   Flag,
@@ -18,6 +19,9 @@ import {
 import { ChessBoard } from '../components/ChessBoard';
 import { ChessPiece } from '../components/ChessPiece';
 import { EvalBar } from '../components/EvalBar';
+import { VariantBadge } from '../components/VariantBadge';
+import { VariantPocketTray } from '../components/VariantPocketTray';
+import type { BookmarkDraft } from '../components/BookmarkStudyModal';
 import { exportPositionPng } from '../adapters/boardExport';
 import { resolveEffectiveBoardPalette } from '../core/themeTriads';
 import { soundEngine } from '../adapters/sound';
@@ -33,6 +37,31 @@ import {
 } from '../core/chessEngine';
 import { formatClockMs } from '../core/parlorData';
 import type { ActiveGameRecord, AppSettings } from '../core/storage';
+import { chooseVariantBotMove } from '../variants/bot';
+import {
+  applyVariantMove,
+  computeFogVisibleSquares,
+  computeVariantCapturedMaterial,
+  createInitialVariantState,
+  formatVariantPgnTags,
+  getLegalDropSquares,
+  getLegalVariantMoves,
+  getVariantKingInCheckSquare,
+  getVariantTurn,
+  redactFogFenForViewer,
+  redactFogMoveSanForViewer,
+  replayVariantMoves,
+  type VariantMove,
+} from '../variants/engine';
+import {
+  HILL_SQUARES,
+  getVariantConfig,
+  isStandardVariant,
+  sanitizeVariantBotTier,
+  sanitizeVariantId,
+  type DroppablePiece,
+  type VariantRuntimeState,
+} from '../variants/registry';
 
 import { sharedMaia3, type Maia3Snapshot } from '../engine/maia3WorkerClient';
 import { sharedStockfish } from '../engine/stockfishWorkerClient';
@@ -68,6 +97,7 @@ export interface PlayScreenProps {
   onNotify: (msg: string) => void;
   boardFlipped: boolean;
   onToggleFlip: () => void;
+  onBookmarkPosition?: (draft: BookmarkDraft) => void;
   onUpdateClockMs?: (whiteMs: number, blackMs: number) => void;
 }
 
@@ -82,10 +112,12 @@ export function PlayScreen({
   onNotify,
   boardFlipped,
   onToggleFlip,
+  onBookmarkPosition,
   onUpdateClockMs,
 }: PlayScreenProps) {
   const [scrubPly, setScrubPly] = useState<number | null>(null);
   const [premove, setPremove] = useState<BoardMoveAttempt | null>(null);
+  const [selectedDropPiece, setSelectedDropPiece] = useState<DroppablePiece | null>(null);
   const [engineThinking, setEngineThinking] = useState(false);
   const [engineError, setEngineError] = useState<string | null>(null);
   const [sanInput, setSanInput] = useState('');
@@ -112,13 +144,44 @@ export function PlayScreen({
   useEffect(() => {
     setScrubPly(null);
     setPremove(null);
+    setSelectedDropPiece(null);
     setEngineError(null);
     setLiveEvalScore(null);
   }, [game?.id]);
 
-  // Repetition map and check state
+  const activeVariantId = sanitizeVariantId(game?.variantId);
+  const variantConfig = getVariantConfig(activeVariantId);
+  const isVariant = !isStandardVariant(activeVariantId);
+
+  // Reconstruct variant runtime states across move history for exact scrubbing & undo
+  const variantStates = useMemo<VariantRuntimeState[]>(() => {
+    if (!game || !isVariant) return [];
+    const base =
+      game.initialVariantState ??
+      createInitialVariantState(activeVariantId, { fen: game.initialFen });
+    return replayVariantMoves(base, game.moves);
+  }, [game, isVariant, activeVariantId]);
+
+  const currentVariantState: VariantRuntimeState | null = useMemo(() => {
+    if (!game || !isVariant) return null;
+    if (game.variantState && variantStates.length === 0) return game.variantState;
+    return variantStates[variantStates.length - 1] ?? game.variantState ?? null;
+  }, [game, isVariant, variantStates]);
+
+  const displayedVariantState: VariantRuntimeState | null = useMemo(() => {
+    if (!isVariant) return null;
+    if (scrubPly === null) return currentVariantState;
+    return variantStates[Math.max(0, Math.min(scrubPly, variantStates.length - 1))] ?? currentVariantState;
+  }, [isVariant, scrubPly, variantStates, currentVariantState]);
+
+  // Clear drop selection whenever turn changes or game ends
+  useEffect(() => {
+    setSelectedDropPiece(null);
+  }, [game?.moves.length, game?.outcome.status]);
+
+  // Repetition map and check state (standard chess only)
   const { liveChess, claimableDraw } = useMemo(() => {
-    if (!game) {
+    if (!game || isVariant) {
       return {
         liveChess: new Chess(),
         claimableDraw: null as string | null,
@@ -142,7 +205,13 @@ export function PlayScreen({
       liveChess: c,
       claimableDraw: claim,
     };
-  }, [game]);
+  }, [game, isVariant]);
+
+  const activeTurn: Color = useMemo(() => {
+    if (!game) return 'w';
+    if (isVariant && currentVariantState) return getVariantTurn(currentVariantState);
+    return liveChess.turn();
+  }, [game, isVariant, currentVariantState, liveChess]);
 
   const displayedFen = useMemo(() => {
     if (!game) return new Chess().fen();
@@ -151,17 +220,67 @@ export function PlayScreen({
     return game.moves[scrubPly - 1]?.afterFen ?? game.currentFen;
   }, [game, scrubPly]);
 
-  const displayedLastMoveUci = useMemo(() => {
+  const displayedLastMove = useMemo(() => {
     if (!game || game.moves.length === 0) return null;
     const idx = scrubPly === null ? game.moves.length - 1 : scrubPly - 1;
     if (idx < 0) return null;
-    const mv = game.moves[idx];
-    return mv ? `${mv.from}${mv.to}` : null;
+    return game.moves[idx] ?? null;
   }, [game, scrubPly]);
 
-  // Live EvalBar worker update when enabled
+  const displayedLastMoveUci = displayedLastMove
+    ? `${displayedLastMove.from}${displayedLastMove.to}`
+    : null;
+
+  const displayedBlastSquares =
+    isVariant && activeVariantId === 'atomic' ? displayedLastMove?.blastSquares : undefined;
+
+  // Variant board overlays & legal move maps
+  const variantBoardData = useMemo(() => {
+    if (!isVariant || !displayedVariantState || !game) {
+      return null;
+    }
+    const legalMoves: VariantMove[] = getLegalVariantMoves(displayedVariantState);
+    const legalTargetsBySquare = new Map<Square, Square[]>();
+    const promotionMovesSet = new Set<string>();
+    for (const mv of legalMoves) {
+      if (mv.dropPiece) continue;
+      const list = legalTargetsBySquare.get(mv.from) ?? [];
+      if (!list.includes(mv.to)) {
+        list.push(mv.to);
+        legalTargetsBySquare.set(mv.from, list);
+      }
+      if (mv.promotion) {
+        promotionMovesSet.add(`${mv.from}${mv.to}`);
+      }
+    }
+    const checkSquareOverride = getVariantKingInCheckSquare(displayedVariantState);
+    const fogPerspective: Color =
+      game.mode === 'pass_and_play' ? getVariantTurn(displayedVariantState) : game.playerColor;
+    const fogVisibleSquares =
+      activeVariantId === 'fogOfWar' && game.outcome.status === 'ongoing'
+        ? computeFogVisibleSquares(displayedVariantState, fogPerspective)
+        : undefined;
+    const dropTargetSquares =
+      activeVariantId === 'crazyhouse' && selectedDropPiece
+        ? getLegalDropSquares(displayedVariantState, selectedDropPiece)
+        : undefined;
+    const hasForcedCapture =
+      activeVariantId === 'antichess' && legalMoves.some((m) => Boolean(m.captured));
+
+    return {
+      legalTargetsBySquare,
+      promotionMovesSet,
+      checkSquareOverride,
+      fogVisibleSquares,
+      fogPerspective,
+      dropTargetSquares,
+      hasForcedCapture,
+    };
+  }, [isVariant, displayedVariantState, game, activeVariantId, selectedDropPiece]);
+
+  // Live EvalBar worker update when enabled (standard chess only)
   useEffect(() => {
-    if (!showLiveEval || !game || game.outcome.status !== 'ongoing') {
+    if (!showLiveEval || isVariant || !game || game.outcome.status !== 'ongoing') {
       setLiveEvalScore(null);
       return;
     }
@@ -183,13 +302,115 @@ export function PlayScreen({
         }
       });
     return () => controller.abort();
-  }, [showLiveEval, game?.currentFen, game?.outcome.status]);
+  }, [showLiveEval, isVariant, game?.currentFen, game?.outcome.status]);
 
   const applyCommittedMove = (
     sourceGame: ActiveGameRecord,
-    attempt: BoardMoveAttempt
+    attempt: BoardMoveAttempt & { dropPiece?: DroppablePiece }
   ): ActiveGameRecord | null => {
     if (sourceGame.outcome.status !== 'ongoing') return null;
+
+    const gVariantId = sanitizeVariantId(sourceGame.variantId);
+    if (!isStandardVariant(gVariantId)) {
+      const baseState =
+        sourceGame.variantState ??
+        createInitialVariantState(gVariantId, { fen: sourceGame.initialFen });
+      const res = applyVariantMove(baseState, {
+        from: attempt.from,
+        to: attempt.to,
+        promotion: attempt.promotion,
+        dropPiece: attempt.dropPiece,
+      });
+      if (!res) return null;
+      const moverColor = getVariantTurn(baseState);
+      const nextRecord: PlayedMoveRecord = {
+        from: res.move.from,
+        to: res.move.to,
+        san: res.move.san,
+        uci: res.move.uci,
+        promotion: res.move.promotion,
+        captured: res.move.captured,
+        ...(res.move.dropPiece ? { dropPiece: res.move.dropPiece } : {}),
+        ...(res.move.blastSquares && res.move.blastSquares.length > 0
+          ? { blastSquares: res.move.blastSquares }
+          : {}),
+        beforeFen: sourceGame.currentFen,
+        afterFen: res.nextState.fen,
+      };
+      const isUntimed = sourceGame.timeControl.category === 'untimed';
+      let whiteMs = sourceGame.whiteMs;
+      let blackMs = sourceGame.blackMs;
+      if (!isUntimed && sourceGame.moves.length > 0) {
+        if (moverColor === 'w') whiteMs += sourceGame.timeControl.incrementMs;
+        else blackMs += sourceGame.timeControl.incrementMs;
+      }
+
+      let outcome: ActiveGameRecord['outcome'] = { status: 'ongoing' };
+      let resultToken: ActiveGameRecord['resultToken'] = '*';
+      if (res.outcome.status === 'checkmate') {
+        outcome = { status: 'checkmate', winner: res.outcome.winner };
+        resultToken = res.outcome.winner === 'w' ? '1-0' : '0-1';
+      } else if (res.outcome.status === 'variant_win') {
+        outcome = {
+          status: 'variant_win',
+          winner: res.outcome.winner,
+          reason: res.outcome.reason,
+        };
+        resultToken = res.outcome.winner === 'w' ? '1-0' : '0-1';
+      } else if (res.outcome.status === 'draw') {
+        outcome = { status: 'draw', reason: res.outcome.reason };
+        resultToken = '1/2-1/2';
+      }
+
+      if (outcome.status !== 'ongoing') {
+        soundEngine.playWin();
+      } else if (res.givesCheck) {
+        soundEngine.playCheck();
+      } else if (res.move.captured) {
+        soundEngine.playCapture();
+      } else if (res.move.isCastle) {
+        soundEngine.playCastle();
+      } else if (res.move.promotion) {
+        soundEngine.playPromotion();
+      } else {
+        soundEngine.playMove();
+      }
+
+      let announcedMoveText = res.move.san;
+      if (
+        gVariantId === 'fogOfWar' &&
+        outcome.status === 'ongoing' &&
+        sourceGame.mode !== 'pass_and_play' &&
+        moverColor !== sourceGame.playerColor
+      ) {
+        const nextFogVisible = computeFogVisibleSquares(res.nextState, sourceGame.playerColor);
+        announcedMoveText = redactFogMoveSanForViewer(
+          nextRecord,
+          moverColor,
+          sourceGame.playerColor,
+          nextFogVisible
+        );
+      }
+
+      setAnnouncement(
+        `${moverColor === 'w' ? 'White' : 'Black'} played ${announcedMoveText}${
+          outcome.status !== 'ongoing' ? `. Game over.` : res.givesCheck ? ', Check.' : '.'
+        }`
+      );
+
+      return {
+        ...sourceGame,
+        whiteMs,
+        blackMs,
+        currentFen: res.nextState.fen,
+        moves: [...sourceGame.moves, nextRecord],
+        variantState: res.nextState,
+        outcome,
+        resultToken,
+        updatedAtIso: new Date().toISOString(),
+      };
+    }
+
     const c = createSafeChess(sourceGame.currentFen);
     if (!c) return null;
     let moved;
@@ -286,11 +507,68 @@ export function PlayScreen({
     };
   };
 
+  // Built-in Variant Bot reply loop (Wave 1 & Wave 2 variants)
+  useEffect(() => {
+    if (!game || game.mode !== 'variant_bot' || game.outcome.status !== 'ongoing') {
+      return;
+    }
+    const gVariantId = sanitizeVariantId(game.variantId);
+    if (isStandardVariant(gVariantId)) return;
+    const state =
+      game.variantState ??
+      createInitialVariantState(gVariantId, { fen: game.initialFen });
+    const turn = getVariantTurn(state);
+    if (turn === game.playerColor) {
+      setEngineThinking(false);
+      return;
+    }
+
+    let cancelled = false;
+    setEngineThinking(true);
+    setEngineError(null);
+    const timer = window.setTimeout(() => {
+      if (cancelled) return;
+      const latest = gameRef.current;
+      if (!latest || latest.id !== game.id || latest.currentFen !== game.currentFen) {
+        setEngineThinking(false);
+        return;
+      }
+      const tier = sanitizeVariantBotTier(latest.variantBotTier);
+      const botMove = chooseVariantBotMove(state, tier, `${latest.id}:${latest.moves.length}`);
+      setEngineThinking(false);
+      if (!botMove) {
+        setEngineError("Couldn't find a legal variant bot move.");
+        return;
+      }
+      const nextGame = applyCommittedMove(latest, {
+        from: botMove.from,
+        to: botMove.to,
+        promotion: botMove.promotion,
+        dropPiece: botMove.dropPiece,
+      });
+      if (nextGame) {
+        gameRef.current = nextGame;
+        if (nextGame.outcome.status !== 'ongoing') {
+          onFinishAndArchiveGame(nextGame);
+        } else {
+          onUpdateGame(nextGame);
+        }
+      } else {
+        setEngineError("Couldn't apply the variant bot move.");
+      }
+    }, 260);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [game?.id, game?.currentFen, game?.outcome.status, game?.mode, game?.playerColor, retryNonce]);
+
   // Engine reply loop (Stockfish 19 UCI worker OR Maia-3 5M ONNX worker — strictly no silent fallback)
   useEffect(() => {
     const isEngineGame = game && (game.mode === 'stockfish19' || game.mode === 'maia3');
     if (!isEngineGame || game.outcome.status !== 'ongoing') {
-      setEngineThinking(false);
+      if (game?.mode !== 'variant_bot') setEngineThinking(false);
       return;
     }
     const turn = safeChessTurn(game.currentFen);
@@ -406,14 +684,21 @@ export function PlayScreen({
       const latest = gameRef.current;
       if (!latest || latest.outcome.status !== 'ongoing') return;
 
-      const c = createSafeChess(latest.currentFen);
-      if (!c) return;
-      const activeSide = c.turn();
+      const latestVariant = !isStandardVariant(sanitizeVariantId(latest.variantId));
+      let activeSide: Color = safeChessTurn(latest.currentFen);
+      let c: Chess | null = null;
+      if (!latestVariant) {
+        c = createSafeChess(latest.currentFen);
+        if (!c) return;
+        activeSide = c.turn();
+      }
       const currentMs = activeSide === 'w' ? latest.whiteMs : latest.blackMs;
       const nextMs = Math.max(0, currentMs - delta);
 
       if (nextMs === 0) {
-        const flagResult = adjudicateFlag(c, activeSide);
+        const winner: Color = activeSide === 'w' ? 'b' : 'w';
+        const flagResult =
+          c ? adjudicateFlag(c, activeSide) : { kind: 'timeout_win' as const, winner };
         const finished: ActiveGameRecord = {
           ...latest,
           whiteMs: activeSide === 'w' ? 0 : latest.whiteMs,
@@ -497,20 +782,31 @@ export function PlayScreen({
 
   const isViewingHistory = scrubPly !== null && scrubPly < game.moves.length;
   const interactive = !isViewingHistory && game.outcome.status === 'ongoing';
-  const captured = computeCapturedMaterial(displayedFen);
+  const isFogOngoing = isVariant && activeVariantId === 'fogOfWar' && game.outcome.status === 'ongoing';
+  const captured = isVariant
+    ? computeVariantCapturedMaterial(displayedFen, activeVariantId, { isOngoing: isFogOngoing })
+    : computeCapturedMaterial(displayedFen);
 
-  const handlePlayerMove = (mv: BoardMoveAttempt): boolean => {
+  const handlePlayerMove = (mv: BoardMoveAttempt & { dropPiece?: DroppablePiece }): boolean => {
     if (!interactive) return false;
+    if (isVariant && game.mode !== 'pass_and_play' && activeTurn !== game.playerColor) return false;
     const next = applyCommittedMove(game, mv);
     if (!next) return false;
     gameRef.current = next;
     setScrubPly(null);
+    setSelectedDropPiece(null);
     if (next.outcome.status !== 'ongoing') {
       onFinishAndArchiveGame(next);
     } else {
       onUpdateGame(next);
     }
     return true;
+  };
+
+  const handleDropSquareClick = (sq: Square) => {
+    if (!isVariant || !selectedDropPiece || !interactive) return;
+    const ok = handlePlayerMove({ from: sq, to: sq, dropPiece: selectedDropPiece });
+    if (ok) setSelectedDropPiece(null);
   };
 
   const handleSanSubmit = (e: React.FormEvent) => {
@@ -523,6 +819,31 @@ export function PlayScreen({
     }
     if (!interactive) {
       setSanError('Return to the live move before entering a move.');
+      return;
+    }
+    if (isVariant && currentVariantState) {
+      const normalized = trimmed.replace(/[+#!?]+$/g, '').toLowerCase();
+      const legal = getLegalVariantMoves(currentVariantState);
+      const match = legal.find(
+        (m) =>
+          m.san.replace(/[+#!?]+$/g, '').toLowerCase() === normalized ||
+          m.uci.toLowerCase() === normalized
+      );
+      if (!match) {
+        setSanError(`"${trimmed}" is not a legal move in this variant position.`);
+        return;
+      }
+      const applied = handlePlayerMove({
+        from: match.from,
+        to: match.to,
+        promotion: match.promotion,
+        dropPiece: match.dropPiece,
+      });
+      if (!applied) {
+        setSanError('Could not play that move right now.');
+        return;
+      }
+      setSanInput('');
       return;
     }
     try {
@@ -547,11 +868,33 @@ export function PlayScreen({
     if (game.moves.length === 0 || game.outcome.status !== 'ongoing') return;
     const popCount =
       game.mode !== 'pass_and_play' &&
-      liveChess.turn() === game.playerColor &&
+      activeTurn === game.playerColor &&
       game.moves.length >= 2
         ? 2
         : 1;
     const remainingMoves = game.moves.slice(0, game.moves.length - popCount);
+    setScrubPly(null);
+    setPremove(null);
+    setSelectedDropPiece(null);
+    setEngineError(null);
+
+    if (isVariant) {
+      const baseState =
+        game.initialVariantState ??
+        createInitialVariantState(activeVariantId, { fen: game.initialFen });
+      const replayed = replayVariantMoves(baseState, remainingMoves);
+      const nextState = replayed[replayed.length - 1] ?? baseState;
+      onUpdateGame({
+        ...game,
+        currentFen: nextState.fen,
+        moves: remainingMoves,
+        variantState: nextState,
+        updatedAtIso: new Date().toISOString(),
+      });
+      onNotify('Move taken back');
+      return;
+    }
+
     const replay = createSafeChess(game.initialFen) ?? new Chess();
     for (const m of remainingMoves) {
       try {
@@ -561,9 +904,6 @@ export function PlayScreen({
         break;
       }
     }
-    setScrubPly(null);
-    setPremove(null);
-    setEngineError(null);
     onUpdateGame({
       ...game,
       currentFen: replay.fen(),
@@ -588,7 +928,6 @@ export function PlayScreen({
 
   const handleResign = () => {
     if (game.outcome.status !== 'ongoing') return;
-    const activeTurn = liveChess.turn();
     const loser = game.mode !== 'pass_and_play' ? game.playerColor : activeTurn;
     const winner: Color = loser === 'w' ? 'b' : 'w';
     const finished: ActiveGameRecord = {
@@ -603,23 +942,51 @@ export function PlayScreen({
   };
 
   const handleDownloadPgn = () => {
-    const pgn = exportPgnSevenTagRoster({
-      white:
-        game.mode === 'pass_and_play'
-          ? 'White (Local)'
-          : game.playerColor === 'w'
-          ? 'Player'
-          : game.opponentLabel,
-      black:
-        game.mode === 'pass_and_play'
-          ? 'Black (Local)'
-          : game.playerColor === 'b'
-          ? 'Player'
-          : game.opponentLabel,
-      result: game.resultToken,
-      initialFen: game.initialFen,
-      moves: game.moves,
-    });
+    if (isFogOngoing) {
+      onNotify('Export is available once the Fog of War match ends.');
+      return;
+    }
+    const whiteName =
+      game.mode === 'pass_and_play'
+        ? 'White (Local)'
+        : game.playerColor === 'w'
+        ? 'Player'
+        : game.opponentLabel;
+    const blackName =
+      game.mode === 'pass_and_play'
+        ? 'Black (Local)'
+        : game.playerColor === 'b'
+        ? 'Player'
+        : game.opponentLabel;
+
+    let pgn: string;
+    if (isVariant) {
+      const headers = formatVariantPgnTags({
+        variantId: activeVariantId,
+        initialFen: game.initialFen,
+        whiteName,
+        blackName,
+        resultToken: game.resultToken,
+        dateIso: game.startedAtIso,
+        chess960Index: game.initialVariantState?.chess960Index,
+      });
+      const pairs: string[] = [];
+      for (let i = 0; i < game.moves.length; i += 2) {
+        const num = Math.floor(i / 2) + 1;
+        const w = game.moves[i]?.san ?? '';
+        const b = game.moves[i + 1]?.san ?? '';
+        pairs.push(b ? `${num}. ${w} ${b}` : `${num}. ${w}`);
+      }
+      pgn = `${headers.join('\n')}\n\n${pairs.join(' ')} ${game.resultToken}\n`.trim() + '\n';
+    } else {
+      pgn = exportPgnSevenTagRoster({
+        white: whiteName,
+        black: blackName,
+        result: game.resultToken,
+        initialFen: game.initialFen,
+        moves: game.moves,
+      });
+    }
     const blob = new Blob([pgn], { type: 'application/x-chess-pgn;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -640,6 +1007,10 @@ export function PlayScreen({
   );
 
   const handleExportPng = async () => {
+    if (isFogOngoing) {
+      onNotify('Export is available once the Fog of War match ends.');
+      return;
+    }
     const success = await exportPositionPng({
       fen: displayedFen,
       orientation: orientation === 'w' ? 'white' : 'black',
@@ -674,8 +1045,12 @@ export function PlayScreen({
         : game.opponentLabel;
     const capturedList = color === 'w' ? captured.capturedByWhite : captured.capturedByBlack;
     const adv = color === 'w' ? captured.advantageWhite : -captured.advantageWhite;
-    const isTurn = liveChess.turn() === color && game.outcome.status === 'ongoing';
+    const isTurn = activeTurn === color && game.outcome.status === 'ongoing';
     const ms = color === 'w' ? game.whiteMs : game.blackMs;
+    const checksCount =
+      isVariant && activeVariantId === 'threeCheck' && displayedVariantState
+        ? displayedVariantState.checksGiven[color]
+        : null;
 
     return (
       <div
@@ -688,13 +1063,21 @@ export function PlayScreen({
             <ChessPiece color={color} type="k" className="h-6 w-6" />
           </div>
           <div className="min-w-0">
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <span className="truncate text-xs font-semibold text-[var(--color-ivory)]">
                 {label}
               </span>
               {!isPlayer && game.mode !== 'pass_and_play' && (
                 <span className="rounded bg-[var(--color-parlor-elevated)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--color-ivory-subtle)]">
                   Bot
+                </span>
+              )}
+              {checksCount !== null && (
+                <span
+                  data-testid={`checks-counter-${color}`}
+                  className="font-mono-tabular rounded border border-[var(--color-brass)]/45 bg-[var(--color-brass-dim)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--color-brass-text)]"
+                >
+                  Checks {checksCount}/3
                 </span>
               )}
               {!isPlayer && engineThinking && isTurn && (
@@ -777,10 +1160,55 @@ export function PlayScreen({
       {/* Main Board & Side Deck */}
       <div className={`grid grid-cols-1 ${zenMode ? 'mx-auto w-full max-w-[620px]' : 'lg:grid-cols-12'} items-start gap-5`}>
         <div className={`${zenMode ? '' : 'mx-auto w-full max-w-[560px] lg:col-span-7'} flex min-w-0 flex-col gap-3`}>
+          {isVariant && (
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <VariantBadge
+                  variantId={activeVariantId}
+                  chess960Index={game.initialVariantState?.chess960Index}
+                />
+                <span className="text-[11px] text-[var(--color-ivory-subtle)]">
+                  {variantConfig.ruleSummary}
+                </span>
+              </div>
+            </div>
+          )}
+
+          {isVariant &&
+            activeVariantId === 'antichess' &&
+            interactive &&
+            (game.mode === 'pass_and_play' || activeTurn === game.playerColor) &&
+            variantBoardData?.hasForcedCapture && (
+              <div
+                role="status"
+                data-testid="antichess-forced-capture-banner"
+                className="flex items-center gap-2 rounded-lg border border-[var(--color-brass)]/60 bg-[var(--color-brass-dim)] px-3 py-1.5 text-xs font-semibold text-[var(--color-brass-text)]"
+              >
+                <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span>Forced capture — you must capture an opponent piece.</span>
+              </div>
+            )}
+
           {renderPlayerStrip(topColor)}
 
+          {isVariant && activeVariantId === 'crazyhouse' && displayedVariantState && (
+            <VariantPocketTray
+              color={topColor}
+              pocket={displayedVariantState.pockets[topColor]}
+              selectedPiece={
+                activeTurn === topColor ? selectedDropPiece : null
+              }
+              interactive={
+                interactive &&
+                activeTurn === topColor &&
+                (game.mode === 'pass_and_play' || topColor === game.playerColor)
+              }
+              onSelectPiece={setSelectedDropPiece}
+            />
+          )}
+
           <div className="flex items-stretch gap-1.5">
-            {showLiveEval && liveEvalScore && (
+            {showLiveEval && !isVariant && liveEvalScore && (
               <EvalBar
                 whiteCp={liveEvalScore.whiteCp}
                 whiteMate={liveEvalScore.whiteMate}
@@ -790,19 +1218,59 @@ export function PlayScreen({
 
             <div className="min-w-0 flex-1">
               <ChessBoard
-                fen={displayedFen}
+                fen={
+                  isFogOngoing && variantBoardData?.fogVisibleSquares
+                    ? redactFogFenForViewer(
+                        displayedFen,
+                        variantBoardData.fogVisibleSquares,
+                        variantBoardData.fogPerspective
+                      )
+                    : displayedFen
+                }
                 orientation={orientation === 'w' ? 'white' : 'black'}
                 theme={effectiveBoardPalette}
                 interactive={interactive}
-                allowedColor={game.mode === 'pass_and_play' ? 'both' : game.playerColor === 'w' ? 'white' : 'black'}
+                allowedColor={
+                  game.mode === 'pass_and_play'
+                    ? 'both'
+                    : game.playerColor === 'w'
+                    ? 'white'
+                    : 'black'
+                }
                 showCoordinates={settings.showCoordinates}
                 lastMoveUci={displayedLastMoveUci}
                 premoveSquares={premove ? { from: premove.from, to: premove.to } : null}
+                variantMode={isVariant}
+                legalTargetsBySquare={variantBoardData?.legalTargetsBySquare}
+                promotionMovesSet={variantBoardData?.promotionMovesSet}
+                allowsKingPromotion={variantConfig.allowsKingPromotion}
+                checkSquareOverride={variantBoardData?.checkSquareOverride}
+                hillSquares={activeVariantId === 'koth' ? HILL_SQUARES : undefined}
+                blastSquares={displayedBlastSquares}
+                fogVisibleSquares={variantBoardData?.fogVisibleSquares}
+                dropTargetSquares={variantBoardData?.dropTargetSquares}
+                onDropSquareClick={handleDropSquareClick}
                 onMove={(from, to, promotion) => handlePlayerMove({ from, to, promotion })}
-                label={`Active match vs ${game.opponentLabel}`}
+                label={`Active ${isVariant ? variantConfig.name : 'chess'} match vs ${game.opponentLabel}`}
               />
             </div>
           </div>
+
+          {isVariant && activeVariantId === 'crazyhouse' && displayedVariantState && (
+            <VariantPocketTray
+              color={bottomColor}
+              pocket={displayedVariantState.pockets[bottomColor]}
+              selectedPiece={
+                activeTurn === bottomColor ? selectedDropPiece : null
+              }
+              interactive={
+                interactive &&
+                activeTurn === bottomColor &&
+                (game.mode === 'pass_and_play' || bottomColor === game.playerColor)
+              }
+              onSelectPiece={setSelectedDropPiece}
+            />
+          )}
 
           {renderPlayerStrip(bottomColor)}
 
@@ -813,6 +1281,8 @@ export function PlayScreen({
                 <p className="font-display text-base font-bold text-[var(--color-ivory)]">
                   {game.outcome.status === 'checkmate'
                     ? `Checkmate — ${game.outcome.winner === 'w' ? 'White' : 'Black'} wins (${game.resultToken})`
+                    : game.outcome.status === 'variant_win'
+                    ? `${game.outcome.reason} — ${game.outcome.winner === 'w' ? 'White' : 'Black'} wins (${game.resultToken})`
                     : game.outcome.status === 'resigned'
                     ? `${game.outcome.winner === 'w' ? 'White' : 'Black'} wins by resignation (${game.resultToken})`
                     : game.outcome.status === 'timeout'
@@ -881,9 +1351,11 @@ export function PlayScreen({
                 </button>
                 <button
                   type="button"
+                  disabled={isVariant}
                   onClick={() => setShowLiveEval((e) => !e)}
-                  className={`lr-press inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-lg border px-3 text-xs font-medium ${
-                    showLiveEval
+                  title={isVariant ? 'Standard evaluation is unavailable for variants' : undefined}
+                  className={`lr-press inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-lg border px-3 text-xs font-medium disabled:opacity-40 ${
+                    showLiveEval && !isVariant
                       ? 'border-[var(--color-brass)] bg-[var(--color-brass-dim)] text-[var(--color-ivory)]'
                       : 'border-[var(--color-parlor-border-strong)] bg-[var(--color-parlor-surface)] text-[var(--color-ivory-muted)] hover:border-[var(--color-brass)]'
                   }`}
@@ -893,7 +1365,7 @@ export function PlayScreen({
                 </button>
                 <button
                   type="button"
-                  disabled={!claimableDraw || game.outcome.status !== 'ongoing'}
+                  disabled={isVariant || !claimableDraw || game.outcome.status !== 'ongoing'}
                   onClick={handleClaimDraw}
                   className="lr-press inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-lg border border-[var(--color-parlor-border-strong)] bg-[var(--color-parlor-surface)] px-3 text-xs font-medium text-[var(--color-ivory)] disabled:opacity-40"
                 >
@@ -911,19 +1383,81 @@ export function PlayScreen({
                 </button>
               </div>
 
-              <div className="flex gap-2">
+              <div className="flex flex-wrap gap-2">
+                {onBookmarkPosition && (
+                  <button
+                    type="button"
+                    data-testid="play-bookmark-btn"
+                    onClick={() => {
+                      const slice = game.moves.slice(0, scrubPly ?? game.moves.length);
+                      const pgnPairs: string[] = [];
+                      const fogVisible = variantBoardData?.fogVisibleSquares;
+                      const fogViewer = variantBoardData?.fogPerspective ?? game.playerColor;
+                      for (let i = 0; i < slice.length; i += 2) {
+                        const num = Math.floor(i / 2) + 1;
+                        const wMove = slice[i];
+                        const bMove = slice[i + 1];
+                        const wSan =
+                          wMove && isFogOngoing && fogVisible
+                            ? redactFogMoveSanForViewer(wMove, 'w', fogViewer, fogVisible)
+                            : wMove?.san ?? '';
+                        const bSan =
+                          bMove && isFogOngoing && fogVisible
+                            ? redactFogMoveSanForViewer(bMove, 'b', fogViewer, fogVisible)
+                            : bMove?.san ?? '';
+                        pgnPairs.push(bSan ? `${num}. ${wSan} ${bSan}` : `${num}. ${wSan}`);
+                      }
+                      const safeFen =
+                        isFogOngoing && fogVisible
+                          ? redactFogFenForViewer(displayedFen, fogVisible, fogViewer)
+                          : game.initialFen;
+                      const noteLines = [
+                        isVariant ? `${variantConfig.name}: ${variantConfig.ruleSummary}` : '',
+                        isFogOngoing && pgnPairs.length > 0
+                          ? `Visible moves: ${pgnPairs.join(' ')}`
+                          : '',
+                      ].filter(Boolean);
+                      onBookmarkPosition({
+                        title: `${isVariant ? `${variantConfig.name} · ` : ''}vs ${game.opponentLabel} (Move ${slice.length})`,
+                        fen: safeFen,
+                        pgn: isFogOngoing ? '' : pgnPairs.join(' '),
+                        notes: noteLines.join('\n'),
+                        tags: isVariant ? ['variant', activeVariantId] : ['game'],
+                        linkedGameId: game.id,
+                        ...(isVariant ? { variantId: activeVariantId } : {}),
+                        ...(isVariant && !isFogOngoing
+                          ? {
+                              variantState:
+                                game.initialVariantState ??
+                                createInitialVariantState(activeVariantId, {
+                                  fen: game.initialFen,
+                                }),
+                            }
+                          : {}),
+                      });
+                    }}
+                    className="lr-press inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-lg border border-[var(--color-parlor-border)] bg-[var(--color-parlor-bg)] px-3 text-xs font-medium text-[var(--color-ivory-muted)] hover:text-[var(--color-ivory)]"
+                  >
+                    <BookMarked className="h-3.5 w-3.5" />
+                    Bookmark
+                  </button>
+                )}
                 <button
                   type="button"
+                  disabled={isFogOngoing}
+                  title={isFogOngoing ? 'Available after Fog of War match ends' : undefined}
                   onClick={handleDownloadPgn}
-                  className="lr-press inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-lg border border-[var(--color-parlor-border)] bg-[var(--color-parlor-bg)] px-3 text-xs font-medium text-[var(--color-ivory-muted)] hover:text-[var(--color-ivory)]"
+                  className="lr-press inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-lg border border-[var(--color-parlor-border)] bg-[var(--color-parlor-bg)] px-3 text-xs font-medium text-[var(--color-ivory-muted)] hover:text-[var(--color-ivory)] disabled:opacity-40"
                 >
                   <Download className="h-3.5 w-3.5" />
                   Export PGN
                 </button>
                 <button
                   type="button"
+                  disabled={isFogOngoing}
+                  title={isFogOngoing ? 'Available after Fog of War match ends' : undefined}
                   onClick={handleExportPng}
-                  className="lr-press inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-lg border border-[var(--color-parlor-border)] bg-[var(--color-parlor-bg)] px-3 text-xs font-medium text-[var(--color-ivory-muted)] hover:text-[var(--color-ivory)]"
+                  className="lr-press inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-lg border border-[var(--color-parlor-border)] bg-[var(--color-parlor-bg)] px-3 text-xs font-medium text-[var(--color-ivory-muted)] hover:text-[var(--color-ivory)] disabled:opacity-40"
                 >
                   <Camera className="h-3.5 w-3.5" />
                   Export image
@@ -1006,7 +1540,16 @@ export function PlayScreen({
                                 : 'text-[var(--color-ivory)] hover:bg-[var(--color-parlor-elevated)]'
                             }`}
                           >
-                            {pair.w?.san}
+                            {pair.w &&
+                            isFogOngoing &&
+                            variantBoardData?.fogVisibleSquares
+                              ? redactFogMoveSanForViewer(
+                                  pair.w,
+                                  'w',
+                                  variantBoardData.fogPerspective,
+                                  variantBoardData.fogVisibleSquares
+                                )
+                              : pair.w?.san}
                           </button>
                           {pair.b ? (
                             <button
@@ -1020,7 +1563,14 @@ export function PlayScreen({
                                   : 'text-[var(--color-ivory)] hover:bg-[var(--color-parlor-elevated)]'
                               }`}
                             >
-                              {pair.b.san}
+                              {isFogOngoing && variantBoardData?.fogVisibleSquares
+                                ? redactFogMoveSanForViewer(
+                                    pair.b,
+                                    'b',
+                                    variantBoardData.fogPerspective,
+                                    variantBoardData.fogVisibleSquares
+                                  )
+                                : pair.b.san}
                             </button>
                           ) : (
                             <span />

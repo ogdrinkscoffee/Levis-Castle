@@ -1,0 +1,321 @@
+{
+  "version": 1,
+  "license": "CC0-1.0",
+  "source": "Lichess Puzzle Database (CC0 1.0), pre-converted JSON via statico/chess-puzzles workflow",
+  "generatedAt": "2027-01-01T12:57:13.859Z",
+  "totalCount": 1000,
+  "openingCount": 100,
+  "endgameCount": 477,
+  "themes": [
+    {
+      "id": "endgame",
+      "count": 477
+    },
+    {
+      "id": "crushing",
+      "count": 457
+    },
+    {
+      "id": "short",
+      "count": 447
+    },
+    {
+      "id": "middlegame",
+      "count": 423
+    },
+    {
+      "id": "long",
+      "count": 353
+    },
+    {
+      "id": "advantage",
+      "count": 332
+    },
+    {
+      "id": "mate",
+      "count": 209
+    },
+    {
+      "id": "master",
+      "count": 160
+    },
+    {
+      "id": "fork",
+      "count": 159
+    },
+    {
+      "id": "veryLong",
+      "count": 140
+    },
+    {
+      "id": "mateIn2",
+      "count": 107
+    },
+    {
+      "id": "sacrifice",
+      "count": 103
+    },
+    {
+      "id": "opening",
+      "count": 100
+    },
+    {
+      "id": "defensiveMove",
+      "count": 91
+    },
+    {
+      "id": "pin",
+      "count": 81
+    },
+    {
+      "id": "advancedPawn",
+      "count": 77
+    },
+    {
+      "id": "quietMove",
+      "count": 76
+    },
+    {
+      "id": "kingsideAttack",
+      "count": 75
+    },
+    {
+      "id": "oneMove",
+      "count": 58
+    },
+    {
+      "id": "mateIn1",
+      "count": 57
+    },
+    {
+      "id": "rookEndgame",
+      "count": 55
+    },
+    {
+      "id": "deflection",
+      "count": 54
+    },
+    {
+      "id": "pawnEndgame",
+      "count": 53
+    },
+    {
+      "id": "discoveredAttack",
+      "count": 50
+    },
+    {
+      "id": "attraction",
+      "count": 48
+    },
+    {
+      "id": "exposedKing",
+      "count": 47
+    },
+    {
+      "id": "mateIn3",
+      "count": 33
+    },
+    {
+      "id": "discoveredCheck",
+      "count": 29
+    },
+    {
+      "id": "skewer",
+      "count": 23
+    },
+    {
+      "id": "backRankMate",
+      "count": 22
+    },
+    {
+      "id": "hangingPiece",
+      "count": 21
+    },
+    {
+      "id": "promotion",
+      "count": 21
+    },
+    {
+      "id": "zugzwang",
+      "count": 20
+    },
+    {
+      "id": "masterVsMaster",
+      "count": 19
+    },
+    {
+      "id": "intermezzo",
+      "count": 18
+    },
+    {
+      "id": "clearance",
+      "count": 16
+    },
+    {
+      "id": "queenEndgame",
+      "count": 16
+    },
+    {
+      "id": "queensideAttack",
+      "count": 13
+    },
+    {
+      "id": "trappedPiece",
+      "count": 13
+    },
+    {
+      "id": "bishopEndgame",
+      "count": 12
+    },
+    {
+      "id": "doubleCheck",
+      "count": 12
+    },
+    {
+      "id": "knightEndgame",
+      "count": 12
+    },
+    {
+      "id": "pillsburysMate",
+      "count": 11
+    },
+    {
+      "id": "mateIn4",
+      "count": 10
+    },
+    {
+      "id": "attackingF2F7",
+      "count": 9
+    },
+    {
+      "id": "capturingDefender",
+      "count": 9
+    },
+    {
+      "id": "queenRookEndgame",
+      "count": 9
+    },
+    {
+      "id": "operaMate",
+      "count": 8
+    },
+    {
+      "id": "interference",
+      "count": 6
+    },
+    {
+      "id": "epauletteMate",
+      "count": 5
+    },
+    {
+      "id": "blindSwineMate",
+      "count": 3
+    },
+    {
+      "id": "castling",
+      "count": 3
+    },
+    {
+      "id": "hookMate",
+      "count": 3
+    },
+    {
+      "id": "morphysMate",
+      "count": 3
+    },
+    {
+      "id": "superGM",
+      "count": 3
+    },
+    {
+      "id": "swallowstailMate",
+      "count": 3
+    },
+    {
+      "id": "xRayAttack",
+      "count": 3
+    },
+    {
+      "id": "enPassant",
+      "count": 2
+    },
+    {
+      "id": "killBoxMate",
+      "count": 2
+    },
+    {
+      "id": "mateIn5",
+      "count": 2
+    },
+    {
+      "id": "smotheredMate",
+      "count": 2
+    },
+    {
+      "id": "triangleMate",
+      "count": 2
+    },
+    {
+      "id": "anastasiaMate",
+      "count": 1
+    },
+    {
+      "id": "arabianMate",
+      "count": 1
+    },
+    {
+      "id": "collinearMove",
+      "count": 1
+    },
+    {
+      "id": "cornerMate",
+      "count": 1
+    },
+    {
+      "id": "dovetailMate",
+      "count": 1
+    }
+  ],
+  "bands": [
+    {
+      "id": "band-0400-1199",
+      "label": "Under 1200",
+      "minRating": 400,
+      "maxRating": 1199,
+      "count": 200,
+      "url": "/puzzles/band-0400-1199.json"
+    },
+    {
+      "id": "band-1200-1599",
+      "label": "1200–1599",
+      "minRating": 1200,
+      "maxRating": 1599,
+      "count": 200,
+      "url": "/puzzles/band-1200-1599.json"
+    },
+    {
+      "id": "band-1600-1999",
+      "label": "1600–1999",
+      "minRating": 1600,
+      "maxRating": 1999,
+      "count": 200,
+      "url": "/puzzles/band-1600-1999.json"
+    },
+    {
+      "id": "band-2000-2399",
+      "label": "2000–2399",
+      "minRating": 2000,
+      "maxRating": 2399,
+      "count": 200,
+      "url": "/puzzles/band-2000-2399.json"
+    },
+    {
+      "id": "band-2400-plus",
+      "label": "2400+",
+      "minRating": 2400,
+      "maxRating": 3500,
+      "count": 200,
+      "url": "/puzzles/band-2400-plus.json"
+    }
+  ]
+}

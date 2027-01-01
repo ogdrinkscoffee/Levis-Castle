@@ -28,6 +28,14 @@ import { formatClockMs } from '../core/parlorData';
 import { effectiveStreak, localEpochDay } from '../core/reviewAndTraining';
 import type { ActiveGameRecord, PersistedWorkspace, PickerPreferences } from '../core/storage';
 import { resolveEffectiveBoardPalette } from '../core/themeTriads';
+import { VariantBadge } from '../components/VariantBadge';
+import {
+  computeFogVisibleSquares,
+  createInitialVariantState,
+  getVariantTurn,
+  redactFogFenForViewer,
+} from '../variants/engine';
+import { HILL_SQUARES, isStandardVariant, sanitizeVariantId } from '../variants/registry';
 
 export type NavRoute =
   | 'home'
@@ -207,10 +215,12 @@ export function HomeScreen({
 
   const handleStartPassAndPlay = () => {
     const cfg = resolveMatchConfig(workspace.settings.picker);
+    const variantSuffix =
+      cfg.variantId && cfg.variantId !== 'standard' ? ` · ${cfg.opponentLabel.replace(/ Bot \(.+\)$/, '')}` : '';
     onStartMatch({
       ...cfg,
       mode: 'pass_and_play',
-      opponentLabel: 'Pass and play',
+      opponentLabel: `Pass and play${variantSuffix}`,
     });
   };
 
@@ -367,20 +377,50 @@ export function HomeScreen({
               className="lr-chassis-3d lr-border-beam relative flex flex-col items-center gap-4 overflow-hidden rounded-2xl p-4 sm:flex-row sm:p-5"
             >
               <div className="w-[128px] shrink-0">
-                <ChessBoard
-                  fen={active.currentFen}
-                  orientation={active.playerColor === 'w' ? 'white' : 'black'}
-                  theme={boardPalette}
-                  interactive={false}
-                  showCoordinates={false}
-                  label="Active game preview"
-                />
+                {(() => {
+                  const aVariantId = sanitizeVariantId(active.variantId);
+                  const isActiveVariant = !isStandardVariant(aVariantId);
+                  const isFogOngoing = aVariantId === 'fogOfWar' && active.outcome.status === 'ongoing';
+                  let fogVisible: ReturnType<typeof computeFogVisibleSquares> | undefined;
+                  let previewFen = active.currentFen;
+                  if (isFogOngoing) {
+                    const vState =
+                      active.variantState ??
+                      createInitialVariantState('fogOfWar', { fen: active.initialFen });
+                    const viewerColor =
+                      active.mode === 'pass_and_play'
+                        ? getVariantTurn(vState)
+                        : active.playerColor;
+                    fogVisible = computeFogVisibleSquares(vState, viewerColor);
+                    previewFen = redactFogFenForViewer(active.currentFen, fogVisible, viewerColor);
+                  }
+                  return (
+                    <ChessBoard
+                      fen={previewFen}
+                      orientation={active.playerColor === 'w' ? 'white' : 'black'}
+                      theme={boardPalette}
+                      interactive={false}
+                      showCoordinates={false}
+                      variantMode={isActiveVariant}
+                      hillSquares={aVariantId === 'koth' ? HILL_SQUARES : undefined}
+                      fogVisibleSquares={fogVisible}
+                      label="Active game preview"
+                    />
+                  );
+                })()}
               </div>
               <div className="flex min-w-0 flex-1 flex-col gap-2 text-center sm:text-left">
                 <div className="flex flex-wrap items-center justify-center gap-2 text-xs sm:justify-start">
                   <span className="font-semibold text-[var(--color-brass-text)]">
                     {active.outcome.status === 'ongoing' ? 'Active match' : 'Finished match'}
                   </span>
+                  {active.variantId && active.variantId !== 'standard' && (
+                    <VariantBadge
+                      variantId={active.variantId}
+                      chess960Index={active.initialVariantState?.chess960Index}
+                      compact
+                    />
+                  )}
                   <span aria-hidden="true" className="text-[var(--color-ivory-subtle)]">·</span>
                   <span className="font-mono-tabular text-[var(--color-ivory-subtle)]">
                     {active.moves.length} moves · {active.timeControl.label}
@@ -418,18 +458,9 @@ export function HomeScreen({
           )}
 
           <section
-            className="lr-chassis-3d flex flex-1 min-w-0 flex-col gap-4 rounded-2xl p-5 sm:p-6"
+            className="lr-chassis-3d flex flex-1 min-w-0 flex-col gap-3 rounded-2xl p-4 sm:p-5"
             data-testid="sit-down-card"
           >
-            <div className="flex items-center justify-between gap-2">
-              <h2 className="font-display text-lg font-bold text-[var(--color-ivory)]">
-                Sit down at the board
-              </h2>
-              <span className="hidden items-center gap-1.5 text-xs text-[var(--color-ivory-subtle)] sm:inline-flex">
-                <Swords className="h-3.5 w-3.5 text-[var(--color-brass-text)]" aria-hidden="true" />
-                Bot
-              </span>
-            </div>
             <BotPicker
               picker={workspace.settings.picker}
               onChange={onChangePickerPrefs}

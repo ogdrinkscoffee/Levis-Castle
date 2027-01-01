@@ -358,10 +358,11 @@ export function sm2Next(card: Sm2Card, quality: Sm2Quality, todayEpochDay: numbe
 export interface ImportedPuzzle {
   id: string;
   fen: string;
-  movesUci: string[]; // First move may be setup or solution depending on JSON; stored cleanly
+  movesUci: string[]; // For Lichess/2+ move puzzles, movesUci[0] is the opponent's setup move
   rating: number;
   rd: number;
   themes: string[];
+  openingTags?: string[];
   sourceName: string;
 }
 
@@ -375,98 +376,348 @@ export interface ImportedOpeningLine {
   sourceName: string;
 }
 
-export function parsePuzzlePackFile(
-  raw: string,
-  sourceName: string
-): { items: ImportedPuzzle[]; rejectedCount: number; error?: string } {
-  if (new TextEncoder().encode(raw).length > MAX_PGN_BYTES) {
-    return { items: [], rejectedCount: 0, error: 'This file is too large (max 5 MB).' };
+export type PuzzlePackFormat = 'json-array' | 'json-wrapped' | 'ndjson' | 'csv' | 'unknown';
+
+export interface PuzzleParseResult {
+  items: ImportedPuzzle[];
+  rejectedCount: number;
+  errors: string[];
+  format: PuzzlePackFormat;
+  error?: string;
+}
+
+const MAX_PUZZLE_PACK_BYTES = 25 * 1024 * 1024;
+const MAX_PUZZLE_PACK_ITEMS = 20_000;
+const MAX_DIAGNOSTIC_ERRORS = 12;
+
+function splitCsvRow(line: string): string[] {
+  const out: string[] = [];
+  let cur = '';
+  let inQuotes = false;
+  for (let i = 0; i < line.length; i += 1) {
+    const ch = line[i];
+    if (inQuotes) {
+      if (ch === '"') {
+        if (line[i + 1] === '"') {
+          cur += '"';
+          i += 1;
+        } else {
+          inQuotes = false;
+        }
+      } else {
+        cur += ch;
+      }
+    } else if (ch === '"') {
+      inQuotes = true;
+    } else if (ch === ',') {
+      out.push(cur);
+      cur = '';
+    } else {
+      cur += ch;
+    }
+  }
+  out.push(cur);
+  return out;
+}
+
+function validatePuzzleCandidate(
+  raw: Record<string, unknown>,
+  fallbackId: string,
+  sourceName: string,
+  label: string
+): { puzzle?: ImportedPuzzle; reason?: string } {
+  const fenRaw = typeof raw.fen === 'string' ? raw.fen.trim() : '';
+  if (!fenRaw) {
+    return { reason: `${label}: missing FEN.` };
+  }
+  const movesRaw = Array.isArray(raw.moves)
+    ? raw.moves.map((m) => String(m).trim()).filter(Boolean)
+    : Array.isArray(raw.movesUci)
+    ? raw.movesUci.map((m) => String(m).trim()).filter(Boolean)
+    : typeof raw.moves === 'string'
+    ? raw.moves.trim().split(/\s+/).filter(Boolean)
+    : [];
+  if (movesRaw.length === 0) {
+    return { reason: `${label}: missing UCI moves.` };
   }
 
-  const trimmed = raw.trim();
+  const fenCheck = parseFenStrict(fenRaw);
+  if (!fenCheck.ok) {
+    return { reason: `${label}: invalid FEN.` };
+  }
+
+  const chess = new Chess(fenCheck.value.fen());
+  const validatedUci: string[] = [];
+  for (let mIdx = 0; mIdx < movesRaw.length; mIdx += 1) {
+    const mvStr = movesRaw[mIdx];
+    try {
+      const mv = /^[a-h][1-8][a-h][1-8][qrbn]?$/i.test(mvStr)
+        ? chess.move({
+            from: mvStr.slice(0, 2).toLowerCase(),
+            to: mvStr.slice(2, 4).toLowerCase(),
+            promotion: (mvStr[4]?.toLowerCase() as 'q' | 'r' | 'b' | 'n' | undefined) ?? undefined,
+          })
+        : chess.move(mvStr);
+      validatedUci.push(`${mv.from}${mv.to}${mv.promotion ?? ''}`);
+    } catch {
+      return { reason: `${label}: illegal move "${mvStr}" at ply ${mIdx + 1}.` };
+    }
+  }
+
+  const ratingRaw = Number(raw.rating ?? 1500);
+  const rdRaw = Number(raw.rd ?? 80);
+  const themes = Array.isArray(raw.themes)
+    ? Array.from(new Set(raw.themes.map((t) => String(t).trim()).filter(Boolean))).slice(0, 12)
+    : typeof raw.themes === 'string'
+    ? Array.from(new Set(raw.themes.trim().split(/\s+/).filter(Boolean))).slice(0, 12)
+    : [];
+  const openingTags = Array.isArray(raw.openingTags)
+    ? Array.from(new Set(raw.openingTags.map((t) => String(t).trim()).filter(Boolean))).slice(0, 8)
+    : typeof raw.openingTags === 'string'
+    ? Array.from(new Set(raw.openingTags.trim().split(/\s+/).filter(Boolean))).slice(0, 8)
+    : [];
+
+  const idCandidate =
+    typeof raw.id === 'string' && raw.id.trim()
+      ? raw.id.trim()
+      : fallbackId;
+
+  const puzzle: ImportedPuzzle = {
+    id: idCandidate,
+    fen: fenCheck.value.fen(),
+    movesUci: validatedUci,
+    rating: Number.isFinite(ratingRaw) ? Math.max(400, Math.min(3500, Math.round(ratingRaw))) : 1500,
+    rd: Number.isFinite(rdRaw) ? Math.max(30, Math.min(350, Math.round(rdRaw))) : 80,
+    themes,
+    sourceName,
+  };
+  if (openingTags.length > 0) {
+    puzzle.openingTags = openingTags;
+  }
+  return { puzzle };
+}
+
+function recordDiagnostic(errors: string[], msg: string | undefined): void {
+  if (msg && errors.length < MAX_DIAGNOSTIC_ERRORS) {
+    errors.push(msg);
+  }
+}
+
+export function parsePuzzlePackFile(raw: string, sourceName: string): PuzzleParseResult {
+  if (new TextEncoder().encode(raw).length > MAX_PUZZLE_PACK_BYTES) {
+    return {
+      items: [],
+      rejectedCount: 0,
+      errors: [],
+      format: 'unknown',
+      error: 'This file is too large (max 25 MB).',
+    };
+  }
+
+  const trimmed = raw.trim().replace(/^\uFEFF/, '');
   if (!trimmed) {
-    return { items: [], rejectedCount: 0, error: 'Puzzle file is empty.' };
+    return {
+      items: [],
+      rejectedCount: 0,
+      errors: [],
+      format: 'unknown',
+      error: 'Puzzle file is empty.',
+    };
   }
 
+  const items: ImportedPuzzle[] = [];
+  const errors: string[] = [];
+  let rejectedCount = 0;
+
+  // 1. Auto-detect Lichess CSV (header PuzzleId,FEN,Moves,...)
+  const firstLine = trimmed.split(/\r?\n/, 1)[0]?.trim() ?? '';
+  const firstColsLower = splitCsvRow(firstLine).map((c) => c.trim().toLowerCase());
+  const isLichessCsv =
+    firstColsLower.length >= 3 &&
+    firstColsLower.includes('puzzleid') &&
+    firstColsLower.includes('fen') &&
+    firstColsLower.includes('moves');
+
+  if (isLichessCsv) {
+    const colMap: Record<string, number> = {};
+    firstColsLower.forEach((name, idx) => {
+      colMap[name] = idx;
+    });
+    const lines = trimmed.split(/\r?\n/);
+    for (let lineIdx = 1; lineIdx < lines.length && items.length < MAX_PUZZLE_PACK_ITEMS; lineIdx += 1) {
+      const line = lines[lineIdx].trim();
+      if (!line) continue;
+      const cols = splitCsvRow(line);
+      const rawEntry: Record<string, unknown> = {
+        id: cols[colMap.puzzleid]?.trim(),
+        fen: cols[colMap.fen],
+        moves: cols[colMap.moves],
+        rating: colMap.rating !== undefined ? cols[colMap.rating] : 1500,
+        rd: colMap.ratingdeviation !== undefined ? cols[colMap.ratingdeviation] : 80,
+        themes: colMap.themes !== undefined ? cols[colMap.themes] : '',
+        openingTags: colMap.openingtags !== undefined ? cols[colMap.openingtags] : '',
+      };
+      const res = validatePuzzleCandidate(
+        rawEntry,
+        `csv_${lineIdx + 1}`,
+        sourceName,
+        `Line ${lineIdx + 1}`
+      );
+      if (res.puzzle) {
+        items.push(res.puzzle);
+      } else {
+        rejectedCount += 1;
+        recordDiagnostic(errors, res.reason);
+      }
+    }
+    if (items.length === 0) {
+      return {
+        items: [],
+        rejectedCount,
+        errors,
+        format: 'csv',
+        error: errors[0] ?? 'No valid puzzles were found in this CSV.',
+      };
+    }
+    return { items, rejectedCount, errors, format: 'csv' };
+  }
+
+  // 2. Standard JSON array or wrapped { "puzzles": [...] }
   if (trimmed.startsWith('[') || trimmed.startsWith('{')) {
     try {
       const parsed = JSON.parse(trimmed) as unknown;
-      const list = Array.isArray(parsed)
-        ? parsed
-        : typeof parsed === 'object' && parsed !== null && Array.isArray((parsed as { puzzles?: unknown[] }).puzzles)
-        ? (parsed as { puzzles: unknown[] }).puzzles
-        : [];
-      const items: ImportedPuzzle[] = [];
-      let rejectedCount = 0;
+      const isArray = Array.isArray(parsed);
+      const isWrapped =
+        !isArray &&
+        typeof parsed === 'object' &&
+        parsed !== null &&
+        Array.isArray((parsed as { puzzles?: unknown[] }).puzzles);
 
-      for (let i = 0; i < list.length && items.length < 500; i += 1) {
-        const entry = list[i] as Record<string, unknown>;
-        const fenRaw = typeof entry?.fen === 'string' ? entry.fen : '';
-        const movesRaw = Array.isArray(entry?.moves)
-          ? entry.moves.map((m) => String(m).trim()).filter(Boolean)
-          : typeof entry?.moves === 'string'
-          ? entry.moves.trim().split(/\s+/).filter(Boolean)
-          : [];
-        const ratingRaw = Number(entry?.rating ?? 1500);
-        const rdRaw = Number(entry?.rd ?? 80);
-
-        const fenCheck = parseFenStrict(fenRaw);
-        if (!fenCheck.ok || movesRaw.length === 0) {
-          rejectedCount += 1;
-          continue;
-        }
-        const chess = new Chess(fenCheck.value.fen());
-        const validatedUci: string[] = [];
-        let legalChain = true;
-        for (const mvStr of movesRaw) {
-          try {
-            const mv =
-              /^[a-h][1-8][a-h][1-8][qrbn]?$/.test(mvStr)
-                ? chess.move({
-                    from: mvStr.slice(0, 2),
-                    to: mvStr.slice(2, 4),
-                    promotion: mvStr[4] as 'q' | 'r' | 'b' | 'n' | undefined,
-                  })
-                : chess.move(mvStr);
-            validatedUci.push(`${mv.from}${mv.to}${mv.promotion ?? ''}`);
-          } catch {
-            legalChain = false;
-            break;
+      if (isArray || isWrapped) {
+        const format: PuzzlePackFormat = isArray ? 'json-array' : 'json-wrapped';
+        const list = isArray ? parsed : (parsed as { puzzles: unknown[] }).puzzles;
+        for (let i = 0; i < list.length && items.length < MAX_PUZZLE_PACK_ITEMS; i += 1) {
+          const entry = list[i];
+          if (!entry || typeof entry !== 'object') {
+            rejectedCount += 1;
+            recordDiagnostic(errors, `Item #${i + 1}: expected a puzzle object.`);
+            continue;
+          }
+          const e = entry as Record<string, unknown>;
+          const normalizedRaw: Record<string, unknown> = {
+            id: e.id ?? e.i,
+            fen: e.fen ?? e.f,
+            moves: e.moves ?? e.movesUci ?? e.m,
+            rating: e.rating ?? e.r,
+            rd: e.rd,
+            themes: e.themes ?? e.t,
+            openingTags: e.openingTags ?? e.o,
+          };
+          const res = validatePuzzleCandidate(
+            normalizedRaw,
+            `puz_${i + 1}`,
+            sourceName,
+            `Item #${i + 1}`
+          );
+          if (res.puzzle) {
+            items.push(res.puzzle);
+          } else {
+            rejectedCount += 1;
+            recordDiagnostic(errors, res.reason);
           }
         }
-        if (!legalChain || validatedUci.length === 0) {
-          rejectedCount += 1;
-          continue;
+        if (items.length === 0) {
+          return {
+            items: [],
+            rejectedCount,
+            errors,
+            format,
+            error: errors[0] ?? 'No valid puzzles were found in this file.',
+          };
         }
-
-        items.push({
-          id: typeof entry?.id === 'string' && entry.id.trim() ? entry.id.trim() : `puz_${i + 1}`,
-          fen: fenCheck.value.fen(),
-          movesUci: validatedUci,
-          rating: Number.isFinite(ratingRaw) ? Math.max(400, Math.min(3200, ratingRaw)) : 1500,
-          rd: Number.isFinite(rdRaw) ? Math.max(30, Math.min(350, rdRaw)) : 80,
-          themes: Array.isArray(entry?.themes) ? entry.themes.map(String).slice(0, 8) : [],
-          sourceName,
-        });
+        return { items, rejectedCount, errors, format };
       }
 
-      if (items.length === 0) {
+      // Single JSON object with fen/moves (falls through to NDJSON check if multi-line)
+      if (typeof parsed === 'object' && parsed !== null && !trimmed.includes('\n')) {
+        const e = parsed as Record<string, unknown>;
+        const res = validatePuzzleCandidate(e, 'puz_1', sourceName, 'Item #1');
+        if (res.puzzle) {
+          return { items: [res.puzzle], rejectedCount: 0, errors: [], format: 'json-array' };
+        }
         return {
           items: [],
-          rejectedCount,
-          error: 'No valid puzzles were found in this file.',
+          rejectedCount: 1,
+          errors: res.reason ? [res.reason] : [],
+          format: 'unknown',
+          error: res.reason ?? 'Could not find a puzzle array in this JSON object.',
         };
       }
-      return { items, rejectedCount };
     } catch {
-      return { items: [], rejectedCount: 0, error: 'Could not read that puzzle file.' };
+      // Fall through to NDJSON / JSONL parser when multiple JSON objects appear one per line
     }
+  }
+
+  // 3. NDJSON / JSONL (one JSON puzzle object per line)
+  if (firstLine.startsWith('{')) {
+    const lines = trimmed.split(/\r?\n/);
+    for (let lineIdx = 0; lineIdx < lines.length && items.length < MAX_PUZZLE_PACK_ITEMS; lineIdx += 1) {
+      const line = lines[lineIdx].trim();
+      if (!line) continue;
+      let entry: unknown;
+      try {
+        entry = JSON.parse(line);
+      } catch {
+        rejectedCount += 1;
+        recordDiagnostic(errors, `Line ${lineIdx + 1}: invalid JSON syntax.`);
+        continue;
+      }
+      if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+        rejectedCount += 1;
+        recordDiagnostic(errors, `Line ${lineIdx + 1}: expected a JSON puzzle object.`);
+        continue;
+      }
+      const e = entry as Record<string, unknown>;
+      const normalizedRaw: Record<string, unknown> = {
+        id: e.id ?? e.i,
+        fen: e.fen ?? e.f,
+        moves: e.moves ?? e.movesUci ?? e.m,
+        rating: e.rating ?? e.r,
+        rd: e.rd,
+        themes: e.themes ?? e.t,
+        openingTags: e.openingTags ?? e.o,
+      };
+      const res = validatePuzzleCandidate(
+        normalizedRaw,
+        `ndjson_${lineIdx + 1}`,
+        sourceName,
+        `Line ${lineIdx + 1}`
+      );
+      if (res.puzzle) {
+        items.push(res.puzzle);
+      } else {
+        rejectedCount += 1;
+        recordDiagnostic(errors, res.reason);
+      }
+    }
+    if (items.length === 0) {
+      return {
+        items: [],
+        rejectedCount,
+        errors,
+        format: 'ndjson',
+        error: errors[0] ?? 'No valid puzzles were found in this NDJSON file.',
+      };
+    }
+    return { items, rejectedCount, errors, format: 'ndjson' };
   }
 
   return {
     items: [],
     rejectedCount: 0,
-    error: 'Upload a valid JSON puzzle file.',
+    errors: [],
+    format: 'unknown',
+    error: 'Upload or paste a JSON array, { "puzzles": [...] } object, NDJSON/JSONL file, or Lichess CSV (PuzzleId,FEN,Moves,...).',
   };
 }
 

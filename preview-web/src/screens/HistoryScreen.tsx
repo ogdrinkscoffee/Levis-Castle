@@ -3,6 +3,9 @@ import { BarChart3, Download, Play, Upload } from 'lucide-react';
 import { exportPgnSevenTagRoster, parsePgnStrict } from '../core/chessEngine';
 import { TIME_CONTROL_PRESETS } from '../core/parlorData';
 import type { CompletedGameRecord } from '../core/storage';
+import { VariantBadge } from '../components/VariantBadge';
+import { formatVariantPgnTags, parseVariantPgn } from '../variants/engine';
+import { parseVariantIdFromPgnTag, type VariantId } from '../variants/registry';
 
 const PAGE_SIZE = 50;
 
@@ -10,7 +13,11 @@ export interface HistoryScreenProps {
   games: CompletedGameRecord[];
   onImportGame: (record: CompletedGameRecord) => void;
   onOpenReview: (gameId: string) => void;
-  onPlayFromFen: (fen: string) => void;
+  onPlayFromFen: (
+    target:
+      | string
+      | { fen: string; variantId?: VariantId; chess960Index?: number }
+  ) => void;
   onNotify: (msg: string) => void;
 }
 
@@ -35,6 +42,54 @@ export function HistoryScreen({
 
   const importRawPgnText = (raw: string) => {
     setImportError(null);
+    const variantTagMatch = /^\s*\[Variant\s+"([^"]*)"\]\s*$/im.exec(raw);
+    const detectedVariantId = variantTagMatch
+      ? parseVariantIdFromPgnTag(variantTagMatch[1])
+      : 'standard';
+
+    if (detectedVariantId !== 'standard') {
+      const res = parseVariantPgn(raw);
+      if (!res.ok) {
+        setImportError(`${res.error.message} ${res.error.fixHint}`);
+        return;
+      }
+      const parsed = res.value;
+      const resultToken =
+        parsed.result === '1-0' || parsed.result === '0-1' || parsed.result === '1/2-1/2'
+          ? parsed.result
+          : '*';
+      const record: CompletedGameRecord = {
+        id: `pgn_${Date.now()}`,
+        mode: 'pass_and_play',
+        playerColor: 'w',
+        opponentLabel: `${parsed.tags.White || 'White'} vs ${parsed.tags.Black || 'Black'}`,
+        engine: 'local_2p',
+        strength: { kind: 'elo', elo: 1500 },
+        timeControl: TIME_CONTROL_PRESETS[0],
+        whiteMs: 0,
+        blackMs: 0,
+        initialFen: parsed.initialFen,
+        currentFen: parsed.finalState.fen,
+        moves: parsed.moves,
+        outcome:
+          resultToken === '1-0'
+            ? { status: 'variant_win', winner: 'w', reason: 'PGN imported' }
+            : resultToken === '0-1'
+            ? { status: 'variant_win', winner: 'b', reason: 'PGN imported' }
+            : { status: 'draw', reason: 'pgn_imported' },
+        resultToken,
+        startedAtIso: new Date().toISOString(),
+        updatedAtIso: new Date().toISOString(),
+        variantId: parsed.variantId,
+        initialVariantState: parsed.initialState,
+        variantState: parsed.finalState,
+      };
+      onImportGame(record);
+      setPgnInput('');
+      onNotify('PGN game imported');
+      return;
+    }
+
     const res = parsePgnStrict(raw);
     if (!res.ok) {
       setImportError(`${res.error.message} ${res.error.fixHint}`);
@@ -99,23 +154,47 @@ export function HistoryScreen({
   };
 
   const handleDownloadGamePgn = (g: CompletedGameRecord) => {
-    const pgn = exportPgnSevenTagRoster({
-      white:
-        g.mode === 'pass_and_play'
-          ? 'White'
-          : g.playerColor === 'w'
-          ? 'Player'
-          : g.opponentLabel,
-      black:
-        g.mode === 'pass_and_play'
-          ? 'Black'
-          : g.playerColor === 'b'
-          ? 'Player'
-          : g.opponentLabel,
-      result: g.resultToken,
-      initialFen: g.initialFen,
-      moves: g.moves,
-    });
+    const whiteName =
+      g.mode === 'pass_and_play'
+        ? 'White'
+        : g.playerColor === 'w'
+        ? 'Player'
+        : g.opponentLabel;
+    const blackName =
+      g.mode === 'pass_and_play'
+        ? 'Black'
+        : g.playerColor === 'b'
+        ? 'Player'
+        : g.opponentLabel;
+
+    let pgn: string;
+    if (g.variantId && g.variantId !== 'standard') {
+      const headers = formatVariantPgnTags({
+        variantId: g.variantId,
+        initialFen: g.initialFen,
+        whiteName,
+        blackName,
+        resultToken: g.resultToken,
+        dateIso: g.startedAtIso,
+        chess960Index: g.initialVariantState?.chess960Index,
+      });
+      const pairs: string[] = [];
+      for (let i = 0; i < g.moves.length; i += 2) {
+        const num = Math.floor(i / 2) + 1;
+        const w = g.moves[i]?.san ?? '';
+        const b = g.moves[i + 1]?.san ?? '';
+        pairs.push(b ? `${num}. ${w} ${b}` : `${num}. ${w}`);
+      }
+      pgn = `${headers.join('\n')}\n\n${pairs.join(' ')} ${g.resultToken}\n`.trim() + '\n';
+    } else {
+      pgn = exportPgnSevenTagRoster({
+        white: whiteName,
+        black: blackName,
+        result: g.resultToken,
+        initialFen: g.initialFen,
+        moves: g.moves,
+      });
+    }
     const blob = new Blob([pgn], { type: 'application/x-chess-pgn;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -144,8 +223,8 @@ export function HistoryScreen({
       <section className="lr-bevel-card flex flex-col gap-3 rounded-xl p-4 sm:p-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="text-sm font-semibold text-[var(--color-ivory)]">Import PGN game</h2>
-          <label className="lr-press inline-flex min-h-[36px] cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--color-parlor-border-strong)] bg-[var(--color-parlor-surface)] px-3 text-xs font-medium text-[var(--color-ivory)] hover:border-[var(--color-brass)]">
-            <Upload className="h-3.5 w-3.5" />
+          <label className="lr-keycap-secondary inline-flex min-h-[36px] cursor-pointer items-center gap-1.5 rounded-lg px-3 text-xs font-semibold">
+            <Upload className="h-3.5 w-3.5 text-[var(--color-brass-text)]" />
             Upload .pgn file
             <input
               type="file"
@@ -176,7 +255,7 @@ export function HistoryScreen({
             type="button"
             disabled={!pgnInput.trim()}
             onClick={() => importRawPgnText(pgnInput)}
-            className="lr-press min-h-[40px] rounded-lg bg-[var(--color-brass)] px-4 text-xs font-semibold text-[var(--color-brass-ink)] hover:bg-[var(--color-brass-hover)] disabled:opacity-40"
+            className="lr-keycap-primary-calm min-h-[40px] rounded-lg px-4 text-xs font-bold disabled:opacity-40"
           >
             Import PGN
           </button>
@@ -195,11 +274,8 @@ export function HistoryScreen({
                 key={r}
                 type="button"
                 onClick={() => setFilterResult(r)}
-                className={`lr-press font-mono-tabular min-h-[34px] rounded-md border px-2.5 text-xs font-semibold ${
-                  filterResult === r
-                    ? 'border-[var(--color-brass)] bg-[var(--color-brass-dim)] text-[var(--color-ivory)]'
-                    : 'border-[var(--color-parlor-border)] bg-[var(--color-parlor-bg)] text-[var(--color-ivory-subtle)] hover:text-[var(--color-ivory)]'
-                }`}
+                data-active={filterResult === r ? 'true' : 'false'}
+                className="lr-keycap-chip font-mono-tabular min-h-[34px] rounded-lg px-2.5 text-xs font-semibold"
               >
                 {r === 'all' ? 'All' : r}
               </button>
@@ -226,6 +302,13 @@ export function HistoryScreen({
                     <span className="truncate text-xs font-semibold text-[var(--color-ivory)]">
                       {g.opponentLabel}
                     </span>
+                    {g.variantId && g.variantId !== 'standard' && (
+                      <VariantBadge
+                        variantId={g.variantId}
+                        chess960Index={g.initialVariantState?.chess960Index}
+                        compact
+                      />
+                    )}
                   </div>
                   <p className="font-mono-tabular mt-1 text-[11px] text-[var(--color-ivory-subtle)]">
                     {g.moves.length} moves · {g.timeControl.label} · {new Date(g.updatedAtIso).toLocaleDateString()}
@@ -244,7 +327,17 @@ export function HistoryScreen({
                   </button>
                   <button
                     type="button"
-                    onClick={() => onPlayFromFen(g.currentFen)}
+                    onClick={() =>
+                      onPlayFromFen(
+                        g.variantId && g.variantId !== 'standard'
+                          ? {
+                              fen: g.currentFen,
+                              variantId: g.variantId,
+                              chess960Index: g.initialVariantState?.chess960Index,
+                            }
+                          : g.currentFen
+                      )
+                    }
                     className="lr-press inline-flex min-h-[34px] items-center gap-1 rounded-md border border-[var(--color-parlor-border-strong)] bg-[var(--color-parlor-surface)] px-2.5 text-xs font-medium text-[var(--color-ivory)] hover:border-[var(--color-brass)]"
                   >
                     <Play className="h-3.5 w-3.5" />
